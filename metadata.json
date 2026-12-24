@@ -1,0 +1,6 @@
+{
+  "name": "Presensi & Kinerja Desa Supiturang",
+  "description": "Aplikasi presensi harian ber-timestamp GPS, laporan kinerja berbasis Tupoksi Perbup Lumajang No. 35 Tahun 2016, evaluasi bulanan, dan cetak resmi A4 Pemerintah Desa Supiturang, Kecamatan Pronojiwo, Kabupaten Lumajang.",
+  "requestFramePermissions": ["camera", "geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
