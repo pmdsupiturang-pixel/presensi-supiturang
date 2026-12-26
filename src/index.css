@@ -22,17 +22,19 @@
   }
 }
 
-/* Official F4 / Folio print styling (21 x 33 cm; top 2cm, right 2cm, bottom 2cm, left 2.5cm) */
+/* Official F4 / Folio print styling (21 x 33 cm; top 1cm, right 1cm, bottom 1cm, left 2cm) */
 @page {
   size: 210mm 330mm;
-  margin: 20mm 20mm 20mm 25mm;
+  margin: 10mm 10mm 10mm 20mm;
 }
 
 @media print {
   html, body {
+    margin: 0 !important;
+    padding: 0 !important;
     background: #ffffff !important;
     color: #000000 !important;
-    font-size: 11pt !important;
+    font-size: 10.5pt !important;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
   }

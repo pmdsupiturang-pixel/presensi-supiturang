@@ -28,37 +28,37 @@ export function KopSurat({ settings }: { settings: AppSettings | null }) {
       : rawAddr || DEFAULT_KOP_ADDRESS;
 
   return (
-    <div className="border-b-[3px] border-double border-black pb-2.5 mb-5 font-sans">
-      <div className="flex items-center gap-3">
+    <div className="border-b-[3px] border-double border-black pb-1.5 mb-3.5 font-sans">
+      <div className="relative w-full">
         {!logoFailed && logoSrc ? (
           <img
             src={logoSrc}
             alt="Logo Desa"
             referrerPolicy="no-referrer"
             onError={() => setLogoFailed(true)}
-            className="h-[88px] w-auto max-w-[78px] object-contain shrink-0 grayscale contrast-125"
+            className="absolute left-0 top-[2px] bottom-[1px] h-[calc(100%-3px)] w-auto max-w-[92px] object-contain object-left"
           />
         ) : null}
-        <div className="flex-1 text-center leading-tight text-black">
-          <div className="text-[13.5pt] font-normal uppercase tracking-[0.02em]">
+        <div className="w-full text-center text-black px-[58px] sm:px-[88px] print:px-[24mm]">
+          <div className="text-[13.5pt] font-normal uppercase tracking-[0.02em] leading-[1.08]">
             PEMERINTAH {settings?.regencyName?.toUpperCase() || 'KABUPATEN LUMAJANG'}
           </div>
-          <div className="text-[17pt] font-normal uppercase tracking-[0.02em] mt-0.5">
+          <div className="text-[17pt] font-normal uppercase tracking-[0.02em] leading-[1.08] mt-[1px]">
             {settings?.districtName?.toUpperCase() || 'KECAMATAN PRONOJIWO'}
           </div>
-          <div className="text-[20pt] font-normal uppercase tracking-[0.03em] mt-0.5">
+          <div className="text-[20pt] font-normal uppercase tracking-[0.03em] leading-[1.05] mt-[1px]">
             {settings?.villageName?.toUpperCase() || 'DESA SUPITURANG'}
           </div>
-          <div className="text-[8.5pt] text-black mt-1">
+          <div className="text-[8.5pt] text-black leading-[1.2] mt-1">
             {addressLine}
           </div>
           {isSupiturang && (
             <>
-              <div className="text-[8.5pt] text-black">
+              <div className="text-[8.5pt] text-black leading-[1.2]">
                 email:{' '}
                 <span className="text-blue-700 underline">{DEFAULT_KOP_EMAIL}</span>
               </div>
-              <div className="text-[8.5pt] text-black">{DEFAULT_KOP_POSTAL}</div>
+              <div className="text-[8.5pt] text-black leading-[1.15]">{DEFAULT_KOP_POSTAL}</div>
             </>
           )}
         </div>
@@ -78,26 +78,26 @@ export function DailyAttendancePrint({
 }) {
   const holidayInfo = getJakartaHolidayInfoClient(date);
   return (
-    <div className="print-container bg-white p-6 text-slate-900">
+    <div className="print-container bg-white p-5 sm:pl-[20mm] sm:pr-[10mm] sm:py-[10mm] text-slate-900">
       <KopSurat settings={settings} />
-      <div className="text-center mb-4">
-        <h2 className="text-[12pt] font-bold uppercase">REKAPITULASI PRESENSI HARIAN PERANGKAT DESA</h2>
-        <p className="text-[10pt] text-slate-700 mt-0.5">
+      <div className="text-center mb-3">
+        <h2 className="text-[11.5pt] font-bold uppercase">REKAPITULASI PRESENSI HARIAN PERANGKAT DESA</h2>
+        <p className="text-[9.5pt] text-slate-700 mt-0.5">
           Tanggal: {formatIndonesianDateClient(date)} · Zona Waktu: Asia/Jakarta (WIB)
           {holidayInfo.isWeekend && holidayInfo.holidayLabel ? ` · ${holidayInfo.holidayLabel}` : ''}
         </p>
       </div>
 
-      <table className="w-full border border-slate-800 text-[9.5pt]">
+      <table className="w-full border border-slate-800 text-[9pt]">
         <thead>
           <tr className="bg-slate-100">
-            <th className="border border-slate-800 px-2 py-1.5 text-center w-9">No</th>
-            <th className="border border-slate-800 px-2 py-1.5 text-left">NRP / ID</th>
-            <th className="border border-slate-800 px-2 py-1.5 text-left">Nama</th>
-            <th className="border border-slate-800 px-2 py-1.5 text-left">Jabatan</th>
-            <th className="border border-slate-800 px-2 py-1.5 text-center w-20">Jam Masuk</th>
-            <th className="border border-slate-800 px-2 py-1.5 text-center w-20">Jam Pulang</th>
-            <th className="border border-slate-800 px-2 py-1.5 text-left">Keterangan</th>
+            <th className="border border-slate-800 px-2 py-1 text-center w-9">No</th>
+            <th className="border border-slate-800 px-2 py-1 text-left">NRP / ID</th>
+            <th className="border border-slate-800 px-2 py-1 text-left">Nama</th>
+            <th className="border border-slate-800 px-2 py-1 text-left">Jabatan</th>
+            <th className="border border-slate-800 px-2 py-1 text-center w-20">Jam Masuk</th>
+            <th className="border border-slate-800 px-2 py-1 text-center w-20">Jam Pulang</th>
+            <th className="border border-slate-800 px-2 py-1 text-left">Keterangan</th>
           </tr>
         </thead>
         <tbody>
@@ -107,34 +107,34 @@ export function DailyAttendancePrint({
               .join(' — ');
             return (
               <tr key={r.userId}>
-                <td className="border border-slate-800 px-2 py-1.5 text-center tabular-nums">{r.no}</td>
-                <td className="border border-slate-800 px-2 py-1.5 font-mono text-[8.5pt] tabular-nums">{r.nrp}</td>
-                <td className="border border-slate-800 px-2 py-1.5">{r.fullName}</td>
-                <td className="border border-slate-800 px-2 py-1.5">{r.positionLabel}</td>
-                <td className="border border-slate-800 px-2 py-1.5 text-center font-mono tabular-nums">{r.checkInTime}</td>
-                <td className="border border-slate-800 px-2 py-1.5 text-center font-mono tabular-nums">{r.checkOutTime}</td>
-                <td className="border border-slate-800 px-2 py-1.5">{ket}</td>
+                <td className="border border-slate-800 px-2 py-1 text-center tabular-nums">{r.no}</td>
+                <td className="border border-slate-800 px-2 py-1 font-mono text-[8.5pt] tabular-nums">{r.nrp}</td>
+                <td className="border border-slate-800 px-2 py-1">{r.fullName}</td>
+                <td className="border border-slate-800 px-2 py-1">{r.positionLabel}</td>
+                <td className="border border-slate-800 px-2 py-1 text-center font-mono tabular-nums">{r.checkInTime}</td>
+                <td className="border border-slate-800 px-2 py-1 text-center font-mono tabular-nums">{r.checkOutTime}</td>
+                <td className="border border-slate-800 px-2 py-1">{ket}</td>
               </tr>
             );
           })}
         </tbody>
       </table>
 
-      <p className="mt-3 text-[8.5pt] text-slate-700">
+      <p className="mt-2 text-[8pt] text-slate-700">
         Keterangan Kode Status: H = Hadir · DL = Dinas Luar · S = Sakit · I = Izin · A = Alpha (Tanpa Keterangan) · C = Cuti · Sabtu &amp; Minggu = Hari Libur
       </p>
 
-      <div className="print-avoid-break mt-10 grid grid-cols-2 gap-8 text-[10pt]">
+      <div className="print-avoid-break mt-6 grid grid-cols-2 gap-8 text-[9.5pt]">
         <div className="text-center">
           <p>Mengetahui,</p>
           <p className="font-semibold">{settings?.headTitle || 'KEPALA DESA SUPITURANG'}</p>
-          <div className="h-20" />
+          <div className="h-16" />
           <p className="font-bold underline">{settings?.headName || 'NURUL YAKIN PRIBADI'}</p>
         </div>
         <div className="text-center">
           <p>Supiturang, {formatIndonesianDateClient(date)}</p>
           <p className="font-semibold">Admin / Sekretaris Desa</p>
-          <div className="h-20" />
+          <div className="h-16" />
           <p className="font-bold underline">( ........................................ )</p>
         </div>
       </div>
@@ -150,16 +150,16 @@ export function SingleReportPrint({
   report: PerformanceReport;
 }) {
   return (
-    <div className="print-container bg-white p-6 text-slate-900">
+    <div className="print-container bg-white p-5 sm:pl-[20mm] sm:pr-[10mm] sm:py-[10mm] text-slate-900">
       <KopSurat settings={settings} />
-      <div className="text-center mb-5">
-        <h2 className="text-[12pt] font-bold uppercase">LAPORAN KINERJA HARIAN PERANGKAT DESA</h2>
-        <p className="text-[10pt] text-slate-700 mt-0.5">
+      <div className="text-center mb-3.5">
+        <h2 className="text-[11.5pt] font-bold uppercase">LAPORAN KINERJA HARIAN PERANGKAT DESA</h2>
+        <p className="text-[9.5pt] text-slate-700 mt-0.5">
           Tanggal Kegiatan: {formatIndonesianDateClient(report.reportDate)} · Bagian {report.section}
         </p>
       </div>
 
-      <table className="w-full text-[10pt] mb-5">
+      <table className="w-full text-[9.5pt] mb-3.5">
         <tbody>
           <tr>
             <td className="py-1 w-44 text-slate-700">Nama Perangkat</td>
@@ -216,10 +216,10 @@ export function SingleReportPrint({
         </tbody>
       </table>
 
-      <div className="border border-slate-800 p-3.5 mb-5 text-[10pt]">
+      <div className="border border-slate-800 p-3 mb-3.5 text-[9.5pt]">
         <div className="font-semibold mb-1">{report.title}</div>
         <p className="whitespace-pre-line text-slate-800 leading-relaxed">{report.details}</p>
-        <div className="mt-3 pt-2 border-t border-slate-300 flex flex-wrap gap-x-6 gap-y-1 text-[9.5pt]">
+        <div className="mt-2.5 pt-2 border-t border-slate-300 flex flex-wrap gap-x-6 gap-y-1 text-[9pt]">
           <span>
             Jumlah Kegiatan: <strong className="tabular-nums">{report.quantity}</strong>
           </span>
@@ -233,22 +233,22 @@ export function SingleReportPrint({
       </div>
 
       {report.photoMediaId && (
-        <div className="print-avoid-break mb-5 border border-slate-800 p-3">
-          <div className="text-[9.5pt] font-semibold mb-2">Dokumentasi Kegiatan</div>
+        <div className="print-avoid-break mb-3.5 border border-slate-800 p-2.5">
+          <div className="text-[9pt] font-semibold mb-1.5">Dokumentasi Kegiatan</div>
           <AuthImage
             mediaId={report.photoMediaId}
             alt={report.title}
-            className="max-h-[340px] w-full object-contain mx-auto bg-slate-50"
+            className="max-h-[290px] w-full object-contain mx-auto bg-slate-50"
           />
-          <p className="mt-2 text-[9pt] text-slate-700 text-center">
+          <p className="mt-1.5 text-[8.5pt] text-slate-700 text-center">
             {formatIndonesianDateClient(report.reportDate)} · {report.title}
           </p>
         </div>
       )}
 
-      <div className="border border-slate-800 p-3 mb-6 text-[9.5pt]">
+      <div className="border border-slate-800 p-2.5 mb-4 text-[9pt]">
         <div className="font-semibold">Penilaian Admin</div>
-        <p className="mt-1">
+        <p className="mt-0.5">
           Kategori: <strong>{report.rating || 'Belum dinilai'}</strong>
         </p>
         <p className="mt-0.5 text-slate-700">
@@ -256,17 +256,17 @@ export function SingleReportPrint({
         </p>
       </div>
 
-      <div className="print-avoid-break mt-8 grid grid-cols-2 gap-8 text-[10pt]">
+      <div className="print-avoid-break mt-5 grid grid-cols-2 gap-8 text-[9.5pt]">
         <div className="text-center">
           <p>Mengetahui,</p>
           <p className="font-semibold">{settings?.headTitle || 'KEPALA DESA SUPITURANG'}</p>
-          <div className="h-20" />
+          <div className="h-16" />
           <p className="font-bold underline">{settings?.headName || 'NURUL YAKIN PRIBADI'}</p>
         </div>
         <div className="text-center">
           <p>Supiturang, {formatIndonesianDateClient(report.reportDate)}</p>
           <p className="font-semibold">{report.userPositionLabel}</p>
-          <div className="h-20" />
+          <div className="h-16" />
           <p className="font-bold underline">{report.userName}</p>
         </div>
       </div>
@@ -282,25 +282,25 @@ export function MonthlyEvaluationPrint({
   data: MonthlyEvaluationData;
 }) {
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 print:space-y-0">
       {/* Lembar 1: Evaluasi Kinerja Bulanan */}
-      <div className="space-y-2">
+      <div className="space-y-2 print:space-y-0">
         <div className="no-print flex items-center justify-between text-xs font-semibold uppercase tracking-wide text-slate-500 px-1">
           <span>Lembar 1 — Evaluasi Kinerja Bulanan</span>
-          <span className="font-mono font-normal">F4 Portrait (21 × 33 cm · Margin 2/2/2,5/2 cm)</span>
+          <span className="font-mono font-normal">F4 Portrait (21 × 33 cm · Margin 1/1/2/1 cm)</span>
         </div>
-        <div className="print-container print-sheet rounded-xl border border-slate-200 bg-white p-6 text-slate-900">
+        <div className="print-container print-sheet rounded-xl border border-slate-200 bg-white p-5 sm:pl-[20mm] sm:pr-[10mm] sm:py-[10mm] text-slate-900">
           <KopSurat settings={settings} />
-          <div className="text-center mb-4">
-            <h2 className="text-[12pt] font-bold uppercase">
+          <div className="text-center mb-3">
+            <h2 className="text-[11.5pt] font-bold uppercase">
               LEMBAR EVALUASI KINERJA BULANAN PERANGKAT DESA
             </h2>
-            <p className="text-[10pt] text-slate-700 mt-0.5">
+            <p className="text-[9.5pt] text-slate-700 mt-0.5">
               Periode: {formatIndonesianPeriodClient(data.period)}
             </p>
           </div>
 
-          <table className="w-full text-[9.5pt] mb-4">
+          <table className="w-full text-[9pt] mb-3">
             <tbody>
               <tr>
                 <td className="py-0.5 w-36 text-slate-700">Pemerintah Desa</td>
@@ -326,10 +326,10 @@ export function MonthlyEvaluationPrint({
           </table>
 
           {/* Bagian A */}
-          <h3 className="text-[10.5pt] font-bold mt-4 mb-1.5">
+          <h3 className="text-[10pt] font-bold mt-2.5 mb-1">
             Bagian A. Pelaksanaan Tupoksi Sesuai Jabatan (Perbup Lumajang No. 35 Tahun 2016)
           </h3>
-          <table className="w-full border border-slate-800 text-[8.8pt] mb-4">
+          <table className="w-full border border-slate-800 text-[8.5pt] mb-2.5">
             <thead>
               <tr className="bg-slate-100">
                 <th className="border border-slate-800 px-2 py-1 text-center w-8">No</th>
@@ -376,10 +376,10 @@ export function MonthlyEvaluationPrint({
           </table>
 
           {/* Bagian B */}
-          <h3 className="text-[10.5pt] font-bold mt-4 mb-1.5">
+          <h3 className="text-[10pt] font-bold mt-2.5 mb-1">
             Bagian B. Tugas Lain yang Diberikan Kepala Desa
           </h3>
-          <table className="w-full border border-slate-800 text-[8.8pt] mb-4">
+          <table className="w-full border border-slate-800 text-[8.5pt] mb-2.5">
             <thead>
               <tr className="bg-slate-100">
                 <th className="border border-slate-800 px-2 py-1 text-center w-8">No</th>
@@ -420,7 +420,7 @@ export function MonthlyEvaluationPrint({
           </table>
 
           {/* Ringkasan Penilaian */}
-          <div className="print-avoid-break border border-slate-800 p-2.5 text-[8.8pt] mb-4">
+          <div className="print-avoid-break border border-slate-800 p-2 text-[8.5pt] mb-2.5">
             <div className="font-semibold">Ringkasan Penilaian Laporan</div>
             <div className="mt-1 flex flex-wrap gap-x-5 gap-y-0.5 tabular-nums">
               <span>Total Laporan: <strong>{data.ratingSummary.totalReports}</strong></span>
@@ -439,8 +439,8 @@ export function MonthlyEvaluationPrint({
           </div>
 
           {/* Bagian C */}
-          <h3 className="text-[10.5pt] font-bold mt-4 mb-1.5">Bagian C. Rekapitulasi Kehadiran Bulanan</h3>
-          <table className="w-full border border-slate-800 text-[9pt] mb-2">
+          <h3 className="text-[10pt] font-bold mt-2.5 mb-1">Bagian C. Rekapitulasi Kehadiran Bulanan</h3>
+          <table className="w-full border border-slate-800 text-[8.5pt] mb-1.5">
             <thead>
               <tr className="bg-slate-100">
                 <th className="border border-slate-800 px-2 py-1.5 text-center">Hari Kerja</th>
@@ -470,19 +470,19 @@ export function MonthlyEvaluationPrint({
               </tr>
             </tbody>
           </table>
-          <p className="text-[7.8pt] text-slate-600 mb-6">{data.sectionC.formulaExplanation}</p>
+          <p className="text-[7.6pt] text-slate-600 mb-3.5">{data.sectionC.formulaExplanation}</p>
 
-          <div className="print-avoid-break mt-8 grid grid-cols-2 gap-8 text-[10pt]">
+          <div className="print-avoid-break mt-4 grid grid-cols-2 gap-8 text-[9.5pt]">
             <div className="text-center">
               <p>Mengetahui / Menilai,</p>
               <p className="font-semibold">{settings?.headTitle || 'KEPALA DESA SUPITURANG'}</p>
-              <div className="h-20" />
+              <div className="h-16" />
               <p className="font-bold underline">{settings?.headName || 'NURUL YAKIN PRIBADI'}</p>
             </div>
             <div className="text-center">
               <p>Supiturang, {formatIndonesianPeriodClient(data.period)}</p>
               <p className="font-semibold">{data.subject.positionLabel}</p>
-              <div className="h-20" />
+              <div className="h-16" />
               <p className="font-bold underline">{data.subject.fullName}</p>
             </div>
           </div>
@@ -491,12 +491,12 @@ export function MonthlyEvaluationPrint({
 
       {/* Lembar 2 (Terpisah): Lampiran Dokumentasi Foto */}
       {data.photos.length > 0 && (
-        <div className="print-break-before space-y-2">
+        <div className="print-break-before space-y-2 print:space-y-0">
           <div className="no-print flex items-center justify-between text-xs font-semibold uppercase tracking-wide text-slate-500 px-1 pt-2">
             <span>Lembar 2 — Lampiran Dokumentasi Foto Kegiatan (Halaman Terpisah)</span>
             <span className="font-mono font-normal">F4 Portrait · {data.photos.length} Foto</span>
           </div>
-          <div className="print-container print-sheet rounded-xl border border-slate-200 bg-white p-6 text-slate-900">
+          <div className="print-container print-sheet rounded-xl border border-slate-200 bg-white p-5 sm:pl-[20mm] sm:pr-[10mm] sm:py-[10mm] text-slate-900">
             <KopSurat settings={settings} />
             <div className="text-center mb-4">
               <h2 className="text-[11.5pt] font-bold uppercase">

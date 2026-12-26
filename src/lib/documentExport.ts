@@ -47,12 +47,12 @@ const DEFAULT_KOP_POSTAL = 'Supiturang, Pronojiwo 67374';
 // Official F4 / Folio dimensions & requested margins
 const F4_WIDTH_MM = 210;
 const F4_HEIGHT_MM = 330;
-const MARGIN_TOP_MM = 20; // 2 cm
-const MARGIN_BOTTOM_MM = 20; // 2 cm
-const MARGIN_LEFT_MM = 25; // 2.5 cm
-const MARGIN_RIGHT_MM = 20; // 2 cm
-const CONTENT_W_MM = F4_WIDTH_MM - MARGIN_LEFT_MM - MARGIN_RIGHT_MM; // 165 mm
-const CONTENT_CENTER_X = MARGIN_LEFT_MM + CONTENT_W_MM / 2; // 107.5 mm
+const MARGIN_TOP_MM = 10; // 1 cm
+const MARGIN_BOTTOM_MM = 10; // 1 cm
+const MARGIN_LEFT_MM = 20; // 2 cm
+const MARGIN_RIGHT_MM = 10; // 1 cm
+const CONTENT_W_MM = F4_WIDTH_MM - MARGIN_LEFT_MM - MARGIN_RIGHT_MM; // 180 mm
+const CONTENT_CENTER_X = MARGIN_LEFT_MM + CONTENT_W_MM / 2; // 110 mm
 
 function resolveKopAddress(settings: AppSettings | null): {
   isSupiturang: boolean;
@@ -155,54 +155,13 @@ async function fetchImageAsAsset(url: string, requireAuth = false): Promise<Load
   }
 }
 
-async function convertToGrayscale(asset: LoadedImage): Promise<LoadedImage> {
-  if (typeof document === 'undefined' || typeof Image === 'undefined') return asset;
-  try {
-    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const el = new Image();
-      el.onload = () => resolve(el);
-      el.onerror = () => reject(new Error('Gagal memproses logo grayscale'));
-      el.src = asset.dataUrl;
-    });
-    const canvas = document.createElement('canvas');
-    canvas.width = img.naturalWidth || asset.width;
-    canvas.height = img.naturalHeight || asset.height;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return asset;
-    ctx.drawImage(img, 0, 0);
-    const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-    const d = imgData.data;
-    for (let i = 0; i < d.length; i += 4) {
-      const lum = Math.round(0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]);
-      d[i] = lum;
-      d[i + 1] = lum;
-      d[i + 2] = lum;
-    }
-    ctx.putImageData(imgData, 0, 0);
-    const dataUrl = canvas.toDataURL('image/png');
-    const bin = atob(dataUrl.split(',')[1] || '');
-    const bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    return {
-      dataUrl,
-      bytes,
-      format: 'PNG',
-      docxType: 'png',
-      width: canvas.width,
-      height: canvas.height,
-    };
-  } catch {
-    return asset;
-  }
-}
-
 async function loadLogo(settings: AppSettings | null): Promise<LoadedImage | null> {
   const url = settings?.logoUrl || DEFAULT_LOGO;
   let img = await fetchImageAsAsset(url, false);
   if (!img && url !== DEFAULT_LOGO) {
     img = await fetchImageAsAsset(DEFAULT_LOGO, false);
   }
-  return img ? convertToGrayscale(img) : null;
+  return img;
 }
 
 function fitDimensions(
@@ -229,14 +188,23 @@ function drawPdfKopSurat(
   const { isSupiturang, addressLine } = resolveKopAddress(settings);
   const topY = MARGIN_TOP_MM;
 
+  // Text block spans topY (cap-top of PEMERINTAH) to textBottom (bottom of Supiturang / address)
+  const logoTargetH = isSupiturang ? 29.4 : 22.2;
   if (logo) {
-    const fitted = fitDimensions(logo.width, logo.height, 22, 28);
-    doc.addImage(logo.dataUrl, logo.format, MARGIN_LEFT_MM, topY, fitted.w, fitted.h);
+    const fitted = fitDimensions(logo.width, logo.height, 26, logoTargetH);
+    const logoOffsetY = (logoTargetH - fitted.h) / 2;
+    doc.addImage(
+      logo.dataUrl,
+      logo.format,
+      MARGIN_LEFT_MM,
+      topY + logoOffsetY,
+      fitted.w,
+      fitted.h,
+    );
   }
 
-  const textAreaLeft = logo ? MARGIN_LEFT_MM + 24 : MARGIN_LEFT_MM;
-  const textAreaW = F4_WIDTH_MM - textAreaLeft - MARGIN_RIGHT_MM;
-  const textCenterX = textAreaLeft + textAreaW / 2;
+  // Center ALL letterhead text relative to the full double bottom border width
+  const textCenterX = CONTENT_CENTER_X;
 
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(0, 0, 0);
@@ -244,43 +212,43 @@ function drawPdfKopSurat(
   doc.text(
     `PEMERINTAH ${(settings?.regencyName || 'KABUPATEN LUMAJANG').toUpperCase()}`,
     textCenterX,
-    topY + 5,
+    topY + 3.5,
     { align: 'center' },
   );
   doc.setFontSize(17);
   doc.text(
     (settings?.districtName || 'KECAMATAN PRONOJIWO').toUpperCase(),
     textCenterX,
-    topY + 11.5,
+    topY + 9.9,
     { align: 'center' },
   );
   doc.setFontSize(20);
   doc.text(
     (settings?.villageName || 'DESA SUPITURANG').toUpperCase(),
     textCenterX,
-    topY + 19,
+    topY + 17.2,
     { align: 'center' },
   );
 
   doc.setFontSize(8.5);
-  doc.text(addressLine, textCenterX, topY + 23.8, { align: 'center' });
+  doc.text(addressLine, textCenterX, topY + 21.6, { align: 'center' });
 
-  let lineBottom = topY + 26.5;
+  let lineBottom = topY + 24.6;
   if (isSupiturang) {
     const prefix = 'email: ';
     const emailW = doc.getTextWidth(DEFAULT_KOP_EMAIL);
     const prefixW = doc.getTextWidth(prefix);
     const startX = textCenterX - (prefixW + emailW) / 2;
     doc.setTextColor(0, 0, 0);
-    doc.text(prefix, startX, topY + 27.6);
+    doc.text(prefix, startX, topY + 25.2);
     doc.setTextColor(0, 0, 255);
-    doc.text(DEFAULT_KOP_EMAIL, startX + prefixW, topY + 27.6);
+    doc.text(DEFAULT_KOP_EMAIL, startX + prefixW, topY + 25.2);
     doc.setDrawColor(0, 0, 255);
     doc.setLineWidth(0.2);
-    doc.line(startX + prefixW, topY + 28.2, startX + prefixW + emailW, topY + 28.2);
+    doc.line(startX + prefixW, topY + 25.7, startX + prefixW + emailW, topY + 25.7);
     doc.setTextColor(0, 0, 0);
-    doc.text(DEFAULT_KOP_POSTAL, textCenterX, topY + 31.4, { align: 'center' });
-    lineBottom = topY + 34.2;
+    doc.text(DEFAULT_KOP_POSTAL, textCenterX, topY + 28.8, { align: 'center' });
+    lineBottom = topY + 31.8;
   }
 
   // Double horizontal line separating letterhead from document body
@@ -290,7 +258,7 @@ function drawPdfKopSurat(
   doc.setLineWidth(0.25);
   doc.line(MARGIN_LEFT_MM, lineBottom + 1.2, F4_WIDTH_MM - MARGIN_RIGHT_MM, lineBottom + 1.2);
   doc.setTextColor(15, 23, 42);
-  return lineBottom + 7.5;
+  return lineBottom + 6.5;
 }
 
 function drawPdfSignatures(
@@ -304,7 +272,7 @@ function drawPdfSignatures(
   rightName: string,
 ) {
   let y = startY;
-  if (y + 38 > F4_HEIGHT_MM - MARGIN_BOTTOM_MM) {
+  if (y + 30 > F4_HEIGHT_MM - MARGIN_BOTTOM_MM) {
     doc.addPage();
     y = MARGIN_TOP_MM + 4;
   }
@@ -315,16 +283,16 @@ function drawPdfSignatures(
   doc.text(leftTop, leftX, y, { align: 'center' });
   doc.text(rightTop, rightX, y, { align: 'center' });
   doc.setFont('helvetica', 'bold');
-  doc.text(leftRole, leftX, y + 5, { align: 'center' });
-  doc.text(rightRole, rightX, y + 5, { align: 'center' });
+  doc.text(leftRole, leftX, y + 4.8, { align: 'center' });
+  doc.text(rightRole, rightX, y + 4.8, { align: 'center' });
 
-  doc.text(leftName, leftX, y + 27, { align: 'center' });
-  doc.text(rightName, rightX, y + 27, { align: 'center' });
+  doc.text(leftName, leftX, y + 24, { align: 'center' });
+  doc.text(rightName, rightX, y + 24, { align: 'center' });
   const lw = doc.getTextWidth(leftName);
   const rw = doc.getTextWidth(rightName);
   doc.setLineWidth(0.25);
-  doc.line(leftX - lw / 2, y + 28, leftX + lw / 2, y + 28);
-  doc.line(rightX - rw / 2, y + 28, rightX + rw / 2, y + 28);
+  doc.line(leftX - lw / 2, y + 25, leftX + lw / 2, y + 25);
+  doc.line(rightX - rw / 2, y + 25, rightX + rw / 2, y + 25);
 }
 
 // ---------- DOCX Helpers ----------
@@ -351,10 +319,12 @@ function buildDocxKopSurat(settings: AppSettings | null, logo: LoadedImage | nul
   const { isSupiturang, addressLine } = resolveKopAddress(settings);
   const logoCellChildren: Paragraph[] = [];
   if (logo) {
-    const fitted = fitDimensions(logo.width, logo.height, 74, 96);
+    const targetH = isSupiturang ? 111 : 84;
+    const fitted = fitDimensions(logo.width, logo.height, 88, targetH);
     logoCellChildren.push(
       new Paragraph({
-        alignment: AlignmentType.CENTER,
+        alignment: AlignmentType.LEFT,
+        spacing: { before: 0, after: 0 },
         children: [
           new ImageRun({
             data: logo.bytes,
@@ -371,48 +341,48 @@ function buildDocxKopSurat(settings: AppSettings | null, logo: LoadedImage | nul
   const textParagraphs: Paragraph[] = [
     new Paragraph({
       alignment: AlignmentType.CENTER,
-      spacing: { after: 20 },
+      spacing: { before: 0, after: 10, line: 230 },
       children: [
         new TextRun({
           text: `PEMERINTAH ${(settings?.regencyName || 'KABUPATEN LUMAJANG').toUpperCase()}`,
           font: 'Arial',
-          size: 28, // 14pt
+          size: 27, // 13.5pt
           color: '000000',
         }),
       ],
     }),
     new Paragraph({
       alignment: AlignmentType.CENTER,
-      spacing: { after: 20 },
+      spacing: { before: 0, after: 10, line: 270 },
       children: [
         new TextRun({
           text: (settings?.districtName || 'KECAMATAN PRONOJIWO').toUpperCase(),
           font: 'Arial',
-          size: 36, // 18pt
+          size: 34, // 17pt
           color: '000000',
         }),
       ],
     }),
     new Paragraph({
       alignment: AlignmentType.CENTER,
-      spacing: { after: 60 },
+      spacing: { before: 0, after: 40, line: 300 },
       children: [
         new TextRun({
           text: (settings?.villageName || 'DESA SUPITURANG').toUpperCase(),
           font: 'Arial',
-          size: 42, // 21pt
+          size: 40, // 20pt
           color: '000000',
         }),
       ],
     }),
     new Paragraph({
       alignment: AlignmentType.CENTER,
-      spacing: { after: 20 },
+      spacing: { before: 0, after: 10, line: 210 },
       children: [
         new TextRun({
           text: addressLine,
           font: 'Arial',
-          size: 18, // 9pt
+          size: 17, // 8.5pt
           color: '000000',
         }),
       ],
@@ -423,13 +393,13 @@ function buildDocxKopSurat(settings: AppSettings | null, logo: LoadedImage | nul
     textParagraphs.push(
       new Paragraph({
         alignment: AlignmentType.CENTER,
-        spacing: { after: 20 },
+        spacing: { before: 0, after: 10, line: 210 },
         children: [
-          new TextRun({ text: 'email: ', font: 'Arial', size: 18, color: '000000' }),
+          new TextRun({ text: 'email: ', font: 'Arial', size: 17, color: '000000' }),
           new TextRun({
             text: DEFAULT_KOP_EMAIL,
             font: 'Arial',
-            size: 18,
+            size: 17,
             color: '0000FF',
             underline: {},
           }),
@@ -437,12 +407,12 @@ function buildDocxKopSurat(settings: AppSettings | null, logo: LoadedImage | nul
       }),
       new Paragraph({
         alignment: AlignmentType.CENTER,
-        spacing: { after: 0 },
+        spacing: { before: 0, after: 0, line: 200 },
         children: [
           new TextRun({
             text: DEFAULT_KOP_POSTAL,
             font: 'Arial',
-            size: 18,
+            size: 17,
             color: '000000',
           }),
         ],
@@ -450,6 +420,7 @@ function buildDocxKopSurat(settings: AppSettings | null, logo: LoadedImage | nul
     );
   }
 
+  // Symmetric 3-column layout ensures the letterhead text is centered precisely over the full double bottom line
   return new Table({
     width: { size: 100, type: WidthType.PERCENTAGE },
     borders: {
@@ -464,17 +435,25 @@ function buildDocxKopSurat(settings: AppSettings | null, logo: LoadedImage | nul
       new TableRow({
         children: [
           new TableCell({
-            width: { size: 16, type: WidthType.PERCENTAGE },
+            width: { size: 14, type: WidthType.PERCENTAGE },
             verticalAlign: 'center',
             borders: ALL_NO_BORDERS,
+            margins: { bottom: 90 },
             children: logoCellChildren,
           }),
           new TableCell({
-            width: { size: 84, type: WidthType.PERCENTAGE },
+            width: { size: 72, type: WidthType.PERCENTAGE },
             verticalAlign: 'center',
             borders: ALL_NO_BORDERS,
-            margins: { bottom: 120 },
+            margins: { bottom: 90 },
             children: textParagraphs,
+          }),
+          new TableCell({
+            width: { size: 14, type: WidthType.PERCENTAGE },
+            verticalAlign: 'center',
+            borders: ALL_NO_BORDERS,
+            margins: { bottom: 90 },
+            children: [new Paragraph({ text: '' })],
           }),
         ],
       }),
@@ -553,8 +532,8 @@ function a4DocProperties() {
         width: 11906,
         height: 18709,
       },
-      // Margins: top 2cm (1134), bottom 2cm (1134), left 2.5cm (1417), right 2cm (1134)
-      margin: { top: 1134, bottom: 1134, left: 1417, right: 1134 },
+      // Margins: top 1cm (567), bottom 1cm (567), left 2cm (1134), right 1cm (567)
+      margin: { top: 567, bottom: 567, left: 1134, right: 567 },
     },
   };
 }

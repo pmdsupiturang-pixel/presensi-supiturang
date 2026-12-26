@@ -262,7 +262,7 @@ export default function App() {
 
         <OfflineIndicator />
 
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-6xl w-full mx-auto">
+        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-6xl w-full mx-auto print:p-0 print:m-0 print:max-w-none">
           {activePage === 'attendance' && (
             <AttendancePage user={user} settings={settings} onNotify={notify} />
           )}

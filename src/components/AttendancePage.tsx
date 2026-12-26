@@ -491,7 +491,7 @@ export function AttendancePage({ user, settings, onNotify }: AttendancePageProps
           onExportWord={() => exportDailyAttendanceWord(settings, adminDate, adminRows)}
           onNotify={onNotify}
         />
-        <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+        <div className="rounded-xl border border-slate-200 bg-white overflow-hidden print:border-0 print:rounded-none print:overflow-visible">
           <DailyAttendancePrint settings={settings} date={adminDate} rows={adminRows} />
         </div>
       </div>

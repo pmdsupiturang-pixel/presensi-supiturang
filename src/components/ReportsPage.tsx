@@ -254,7 +254,7 @@ export function ReportsPage({ user, settings, onNotify }: ReportsPageProps) {
           onExportWord={() => exportSingleReportWord(settings, printReport)}
           onNotify={onNotify}
         />
-        <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+        <div className="rounded-xl border border-slate-200 bg-white overflow-hidden print:border-0 print:rounded-none print:overflow-visible">
           <SingleReportPrint settings={settings} report={printReport} />
         </div>
       </div>
