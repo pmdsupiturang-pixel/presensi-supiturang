@@ -109,7 +109,7 @@ export function LoginView({
           <p className="mt-4 text-base leading-relaxed text-emerald-50/90">
             Pencatatan kehadiran harian ber-timestamp zona waktu Asia/Jakarta, pelaporan kinerja
             berbasis Tupoksi Peraturan Bupati Lumajang Nomor 35 Tahun 2016, evaluasi bulanan, dan
-            arsip cetak resmi A4.
+            arsip cetak resmi F4.
           </p>
         </div>
       </div>

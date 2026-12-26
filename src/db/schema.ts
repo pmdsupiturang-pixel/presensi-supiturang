@@ -158,7 +158,7 @@ export const appSettings = pgTable('app_settings', {
   districtName: text('district_name').notNull(),
   regencyName: text('regency_name').notNull(),
   identityLine: text('identity_line').notNull(),
-  addressText: text('address_text').notNull().default('Kantor Pemerintah Desa Supiturang, Kec. Pronojiwo, Kab. Lumajang'),
+  addressText: text('address_text').notNull().default('Jl. Ampera No. 87 Dusun Gumukmas. Telp.(033).Fax.(0334).'),
   headName: text('head_name').notNull().default('NURUL YAKIN PRIBADI'),
   headTitle: text('head_title').notNull().default('KEPALA DESA SUPITURANG'),
   logoUrl: text('logo_url'),

@@ -42,7 +42,7 @@ export async function ensureSeeded(): Promise<void> {
           districtName: 'Kecamatan Pronojiwo',
           regencyName: 'Kabupaten Lumajang',
           identityLine: 'KABUPATEN LUMAJANG · KECAMATAN PRONOJIWO · DESA SUPITURANG',
-          addressText: 'Kantor Pemerintah Desa Supiturang, Kec. Pronojiwo, Kab. Lumajang, Jawa Timur',
+          addressText: 'Jl. Ampera No. 87 Dusun Gumukmas. Telp.(033).Fax.(0334).',
           headName: 'NURUL YAKIN PRIBADI',
           headTitle: 'KEPALA DESA SUPITURANG',
           logoUrl: DEFAULT_BRAND_LOGO,

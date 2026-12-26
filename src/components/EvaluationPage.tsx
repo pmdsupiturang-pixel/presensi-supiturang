@@ -144,7 +144,7 @@ export function EvaluationPage({ user, settings, onNotify }: EvaluationPageProps
           className="inline-flex items-center gap-2 rounded-lg bg-[#14532D] px-4 py-2 text-sm font-semibold text-white hover:bg-[#166534] disabled:opacity-50 whitespace-nowrap"
         >
           <Printer className="h-4 w-4" />
-          Pratinjau &amp; Cetak A4
+          Pratinjau &amp; Cetak F4
         </button>
       </div>
 

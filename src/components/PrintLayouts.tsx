@@ -13,34 +13,54 @@ import {
 } from '../lib/api.ts';
 import { AuthImage } from './AuthImage.tsx';
 
+export const DEFAULT_KOP_ADDRESS = 'Jl. Ampera No. 87 Dusun Gumukmas. Telp.(033).Fax.(0334).';
+export const DEFAULT_KOP_EMAIL = 'pmdsupiturang@gmail.com';
+export const DEFAULT_KOP_POSTAL = 'Supiturang, Pronojiwo 67374';
+
 export function KopSurat({ settings }: { settings: AppSettings | null }) {
   const [logoFailed, setLogoFailed] = useState(false);
   const logoSrc = settings?.logoUrl || '/assets/aistudio/Lambang_Kabupaten_Lumajang_f6bc338d.png';
+  const isSupiturang = !settings?.villageName || settings.villageName.toUpperCase().includes('SUPITURANG');
+  const rawAddr = settings?.addressText?.trim() || '';
+  const addressLine =
+    isSupiturang && (!rawAddr || rawAddr.toLowerCase().startsWith('kantor pemerintah desa supiturang'))
+      ? DEFAULT_KOP_ADDRESS
+      : rawAddr || DEFAULT_KOP_ADDRESS;
+
   return (
-    <div className="border-b-[3px] border-double border-slate-900 pb-3 mb-5">
-      <div className="flex items-center gap-4">
+    <div className="border-b-[3px] border-double border-black pb-2.5 mb-5 font-sans">
+      <div className="flex items-center gap-3">
         {!logoFailed && logoSrc ? (
           <img
             src={logoSrc}
             alt="Logo Desa"
             referrerPolicy="no-referrer"
             onError={() => setLogoFailed(true)}
-            className="h-20 w-auto max-w-[90px] object-contain shrink-0"
+            className="h-[88px] w-auto max-w-[78px] object-contain shrink-0 grayscale contrast-125"
           />
         ) : null}
-        <div className="flex-1 text-center">
-          <div className="text-[12pt] font-bold uppercase tracking-wide text-slate-900">
+        <div className="flex-1 text-center leading-tight text-black">
+          <div className="text-[13.5pt] font-normal uppercase tracking-[0.02em]">
             PEMERINTAH {settings?.regencyName?.toUpperCase() || 'KABUPATEN LUMAJANG'}
           </div>
-          <div className="text-[12pt] font-bold uppercase tracking-wide text-slate-900">
+          <div className="text-[17pt] font-normal uppercase tracking-[0.02em] mt-0.5">
             {settings?.districtName?.toUpperCase() || 'KECAMATAN PRONOJIWO'}
           </div>
-          <div className="text-[14pt] font-extrabold uppercase tracking-wider text-slate-900">
+          <div className="text-[20pt] font-normal uppercase tracking-[0.03em] mt-0.5">
             {settings?.villageName?.toUpperCase() || 'DESA SUPITURANG'}
           </div>
-          <div className="text-[9pt] text-slate-700 mt-0.5">
-            {settings?.addressText || 'Kantor Pemerintah Desa Supiturang, Kec. Pronojiwo, Kab. Lumajang'}
+          <div className="text-[8.5pt] text-black mt-1">
+            {addressLine}
           </div>
+          {isSupiturang && (
+            <>
+              <div className="text-[8.5pt] text-black">
+                email:{' '}
+                <span className="text-blue-700 underline">{DEFAULT_KOP_EMAIL}</span>
+              </div>
+              <div className="text-[8.5pt] text-black">{DEFAULT_KOP_POSTAL}</div>
+            </>
+          )}
         </div>
       </div>
     </div>
@@ -267,7 +287,7 @@ export function MonthlyEvaluationPrint({
       <div className="space-y-2">
         <div className="no-print flex items-center justify-between text-xs font-semibold uppercase tracking-wide text-slate-500 px-1">
           <span>Lembar 1 — Evaluasi Kinerja Bulanan</span>
-          <span className="font-mono font-normal">A4 Portrait</span>
+          <span className="font-mono font-normal">F4 Portrait (21 × 33 cm · Margin 2/2/2,5/2 cm)</span>
         </div>
         <div className="print-container print-sheet rounded-xl border border-slate-200 bg-white p-6 text-slate-900">
           <KopSurat settings={settings} />
@@ -474,7 +494,7 @@ export function MonthlyEvaluationPrint({
         <div className="print-break-before space-y-2">
           <div className="no-print flex items-center justify-between text-xs font-semibold uppercase tracking-wide text-slate-500 px-1 pt-2">
             <span>Lembar 2 — Lampiran Dokumentasi Foto Kegiatan (Halaman Terpisah)</span>
-            <span className="font-mono font-normal">A4 Portrait · {data.photos.length} Foto</span>
+            <span className="font-mono font-normal">F4 Portrait · {data.photos.length} Foto</span>
           </div>
           <div className="print-container print-sheet rounded-xl border border-slate-200 bg-white p-6 text-slate-900">
             <KopSurat settings={settings} />

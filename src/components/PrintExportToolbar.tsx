@@ -23,7 +23,7 @@ export function PrintExportToolbar({
     setBusyPdf(true);
     try {
       await onExportPdf();
-      onNotify('success', 'Dokumen PDF A4 berhasil diunduh.');
+      onNotify('success', 'Dokumen PDF F4 (21 × 33 cm) berhasil diunduh.');
     } catch (err) {
       onNotify('error', err instanceof Error ? err.message : 'Gagal membuat file PDF.');
     } finally {

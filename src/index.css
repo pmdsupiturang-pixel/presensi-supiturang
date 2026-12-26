@@ -22,10 +22,10 @@
   }
 }
 
-/* Official A4 print styling */
+/* Official F4 / Folio print styling (21 x 33 cm; top 2cm, right 2cm, bottom 2cm, left 2.5cm) */
 @page {
-  size: A4 portrait;
-  margin: 14mm 15mm 16mm 15mm;
+  size: 210mm 330mm;
+  margin: 20mm 20mm 20mm 25mm;
 }
 
 @media print {

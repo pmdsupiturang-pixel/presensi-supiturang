@@ -661,7 +661,7 @@ export function ReportsPage({ user, settings, onNotify }: ReportsPageProps) {
                     className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                   >
                     <Printer className="h-3.5 w-3.5" />
-                    Cetak A4
+                    Cetak F4
                   </button>
                   {isAdmin && (
                     <button
