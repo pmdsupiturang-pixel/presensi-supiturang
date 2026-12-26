@@ -264,13 +264,28 @@ export default function App() {
 
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-6xl w-full mx-auto print:p-0 print:m-0 print:max-w-none">
           {activePage === 'attendance' && (
-            <AttendancePage user={user} settings={settings} onNotify={notify} />
+            <AttendancePage
+              user={user}
+              settings={settings}
+              onSettingsUpdated={setSettings}
+              onNotify={notify}
+            />
           )}
           {activePage === 'reports' && (
-            <ReportsPage user={user} settings={settings} onNotify={notify} />
+            <ReportsPage
+              user={user}
+              settings={settings}
+              onSettingsUpdated={setSettings}
+              onNotify={notify}
+            />
           )}
           {activePage === 'evaluation' && (
-            <EvaluationPage user={user} settings={settings} onNotify={notify} />
+            <EvaluationPage
+              user={user}
+              settings={settings}
+              onSettingsUpdated={setSettings}
+              onNotify={notify}
+            />
           )}
           {activePage === 'admin' && user.role === 'admin' && (
             <AdminPage

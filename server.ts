@@ -67,11 +67,22 @@ import {
   loginSchema,
   monthlyMetaSchema,
   parseAndValidateImageDataUrl,
+  printSettingsSchema,
   rateReportSchema,
   settingsSchema,
   tupoksiSchema,
   updateUserSchema,
 } from './src/server/validators.ts';
+import { parsePrintSettingsJson } from './src/lib/printSettings.ts';
+
+function serializeSettingsRow(row: typeof appSettings.$inferSelect) {
+  return {
+    ...row,
+    logoUrl: row.logoMediaId ? `/api/media/${row.logoMediaId}` : row.logoUrl,
+    bannerUrl: row.bannerMediaId ? `/api/media/${row.bannerMediaId}` : row.bannerUrl,
+    printSettings: parsePrintSettingsJson(row.printSettingsJson),
+  };
+}
 
 const app = express();
 app.set('trust proxy', 1);
@@ -154,13 +165,7 @@ app.get('/api/public/settings', async (_req, res) => {
     const adminExists = await hasAdminAccount();
     const envAdmin = isEnvAdminConfigured();
     res.json({
-      settings: settings
-        ? {
-            ...settings,
-            logoUrl: settings.logoMediaId ? `/api/media/${settings.logoMediaId}` : settings.logoUrl,
-            bannerUrl: settings.bannerMediaId ? `/api/media/${settings.bannerMediaId}` : settings.bannerUrl,
-          }
-        : null,
+      settings: settings ? serializeSettingsRow(settings) : null,
       needsAdminSetup: !adminExists && !envAdmin,
       serverNow: new Date().toISOString(),
       serverDate: getJakartaDate(),
@@ -1909,15 +1914,49 @@ app.put('/api/admin/settings', requireAuth, requireAdmin, async (req: AuthReques
     });
 
     res.json({
-      settings: {
-        ...updated,
-        logoUrl: updated.logoMediaId ? `/api/media/${updated.logoMediaId}` : updated.logoUrl,
-        bannerUrl: updated.bannerMediaId ? `/api/media/${updated.bannerMediaId}` : updated.bannerUrl,
-      },
+      settings: serializeSettingsRow(updated),
     });
   } catch (err) {
     console.error('PUT /api/admin/settings error:', err);
     res.status(500).json({ error: 'Gagal memperbarui identitas aplikasi.' });
+  }
+});
+
+app.put('/api/admin/print-settings', requireAuth, requireAdmin, async (req: AuthRequest, res: Response) => {
+  try {
+    const parsed = printSettingsSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        error: parsed.error.issues[0]?.message ?? 'Pengaturan cetak tidak valid.',
+      });
+      return;
+    }
+
+    const [updated] = await db
+      .update(appSettings)
+      .set({
+        printSettingsJson: JSON.stringify(parsed.data),
+        updatedAt: new Date(),
+      })
+      .where(eq(appSettings.id, 1))
+      .returning();
+
+    await logAudit({
+      actorUserId: req.user!.id,
+      actorName: req.user!.fullName,
+      action: 'UPDATE_PRINT_SETTINGS',
+      targetType: 'app_settings',
+      targetId: 1,
+      summary: `Memperbarui pengaturan cetak (${parsed.data.paperPreset} ${parsed.data.orientation}, margin ${parsed.data.marginTopCm}/${parsed.data.marginBottomCm}/${parsed.data.marginLeftCm}/${parsed.data.marginRightCm} cm).`,
+    });
+
+    res.json({
+      settings: serializeSettingsRow(updated),
+      printSettings: parsePrintSettingsJson(updated.printSettingsJson),
+    });
+  } catch (err) {
+    console.error('PUT /api/admin/print-settings error:', err);
+    res.status(500).json({ error: 'Gagal menyimpan pengaturan cetak.' });
   }
 });
 

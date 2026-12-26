@@ -30,8 +30,10 @@ import type {
   AttendanceSchedule,
   AttendanceStatus,
   PersonalAttendanceRecord,
+  PrintSettings,
   UserProfile,
 } from '../lib/types.ts';
+import { resolvePrintSettings } from '../lib/printSettings.ts';
 import { AuthImage } from './AuthImage.tsx';
 import { DailyAttendancePrint } from './PrintLayouts.tsx';
 import { PrintExportToolbar } from './PrintExportToolbar.tsx';
@@ -43,6 +45,7 @@ import {
 interface AttendancePageProps {
   user: UserProfile;
   settings: AppSettings | null;
+  onSettingsUpdated?: (s: AppSettings) => void;
   onNotify: (type: 'success' | 'error', text: string) => void;
 }
 
@@ -55,8 +58,14 @@ const STATUS_OPTIONS: { code: AttendanceStatus; label: string }[] = [
   { code: 'C', label: 'C — Cuti' },
 ];
 
-export function AttendancePage({ user, settings, onNotify }: AttendancePageProps) {
+export function AttendancePage({ user, settings, onSettingsUpdated, onNotify }: AttendancePageProps) {
   const isAdmin = user.role === 'admin';
+  const [draftPrintSettings, setDraftPrintSettings] = useState<PrintSettings>(() =>
+    resolvePrintSettings(settings?.printSettings),
+  );
+  useEffect(() => {
+    setDraftPrintSettings(resolvePrintSettings(settings?.printSettings));
+  }, [settings?.printSettings]);
   const [serverOffsetMs, setServerOffsetMs] = useState(0);
   const [nowWib, setNowWib] = useState('');
   const [todayDate, setTodayDate] = useState('');
@@ -487,12 +496,32 @@ export function AttendancePage({ user, settings, onNotify }: AttendancePageProps
         <PrintExportToolbar
           backLabel="Kembali ke Rekap"
           onBack={() => setShowPrintPreview(false)}
-          onExportPdf={() => exportDailyAttendancePdf(settings, adminDate, adminRows)}
-          onExportWord={() => exportDailyAttendanceWord(settings, adminDate, adminRows)}
+          onExportPdf={() =>
+            exportDailyAttendancePdf(settings, adminDate, adminRows, draftPrintSettings)
+          }
+          onExportWord={() =>
+            exportDailyAttendanceWord(settings, adminDate, adminRows, draftPrintSettings)
+          }
           onNotify={onNotify}
+          settings={settings}
+          printSettings={draftPrintSettings}
+          onPrintSettingsChange={setDraftPrintSettings}
+          canSavePrintSettings={isAdmin}
+          onSavePrintSettings={async (next) => {
+            const res = await apiRequest<{ settings: AppSettings }>('/api/admin/print-settings', {
+              method: 'PUT',
+              body: JSON.stringify(next),
+            });
+            onSettingsUpdated?.(res.settings);
+          }}
         />
         <div className="rounded-xl border border-slate-200 bg-white overflow-hidden print:border-0 print:rounded-none print:overflow-visible">
-          <DailyAttendancePrint settings={settings} date={adminDate} rows={adminRows} />
+          <DailyAttendancePrint
+            settings={settings}
+            date={adminDate}
+            rows={adminRows}
+            printSettings={draftPrintSettings}
+          />
         </div>
       </div>
     );

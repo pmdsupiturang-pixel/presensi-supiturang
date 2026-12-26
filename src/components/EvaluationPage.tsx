@@ -5,7 +5,8 @@ import {
   formatIndonesianDateClient,
   formatIndonesianPeriodClient,
 } from '../lib/api.ts';
-import type { AppSettings, MonthlyEvaluationData, UserProfile } from '../lib/types.ts';
+import type { AppSettings, MonthlyEvaluationData, PrintSettings, UserProfile } from '../lib/types.ts';
+import { resolvePrintSettings } from '../lib/printSettings.ts';
 import { AuthImage } from './AuthImage.tsx';
 import { MonthlyEvaluationPrint } from './PrintLayouts.tsx';
 import { PrintExportToolbar } from './PrintExportToolbar.tsx';
@@ -17,11 +18,18 @@ import {
 interface EvaluationPageProps {
   user: UserProfile;
   settings: AppSettings | null;
+  onSettingsUpdated?: (s: AppSettings) => void;
   onNotify: (type: 'success' | 'error', text: string) => void;
 }
 
-export function EvaluationPage({ user, settings, onNotify }: EvaluationPageProps) {
+export function EvaluationPage({ user, settings, onSettingsUpdated, onNotify }: EvaluationPageProps) {
   const isAdmin = user.role === 'admin';
+  const [draftPrintSettings, setDraftPrintSettings] = useState<PrintSettings>(() =>
+    resolvePrintSettings(settings?.printSettings),
+  );
+  useEffect(() => {
+    setDraftPrintSettings(resolvePrintSettings(settings?.printSettings));
+  }, [settings?.printSettings]);
   const [period, setPeriod] = useState('');
   const [perangkatList, setPerangkatList] = useState<
     { id: number; fullName: string; positionLabel: string }[]
@@ -117,11 +125,26 @@ export function EvaluationPage({ user, settings, onNotify }: EvaluationPageProps
         <PrintExportToolbar
           backLabel="Kembali ke Evaluasi"
           onBack={() => setShowPrint(false)}
-          onExportPdf={() => exportMonthlyEvaluationPdf(settings, data)}
-          onExportWord={() => exportMonthlyEvaluationWord(settings, data)}
+          onExportPdf={() => exportMonthlyEvaluationPdf(settings, data, draftPrintSettings)}
+          onExportWord={() => exportMonthlyEvaluationWord(settings, data, draftPrintSettings)}
           onNotify={onNotify}
+          settings={settings}
+          printSettings={draftPrintSettings}
+          onPrintSettingsChange={setDraftPrintSettings}
+          canSavePrintSettings={isAdmin}
+          onSavePrintSettings={async (next) => {
+            const res = await apiRequest<{ settings: AppSettings }>('/api/admin/print-settings', {
+              method: 'PUT',
+              body: JSON.stringify(next),
+            });
+            onSettingsUpdated?.(res.settings);
+          }}
         />
-        <MonthlyEvaluationPrint settings={settings} data={data} />
+        <MonthlyEvaluationPrint
+          settings={settings}
+          data={data}
+          printSettings={draftPrintSettings}
+        />
       </div>
     );
   }

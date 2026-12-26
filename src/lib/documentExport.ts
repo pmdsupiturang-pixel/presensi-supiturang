@@ -7,6 +7,7 @@ import {
   HeadingLevel,
   ImageRun,
   Packer,
+  PageOrientation,
   Paragraph,
   SectionType,
   ShadingType,
@@ -23,11 +24,21 @@ import {
   getJakartaHolidayInfoClient,
   getSessionToken,
 } from './api.ts';
+import {
+  cmToMm,
+  cmToTwips,
+  getDocxFontFamily,
+  getPdfFontFamily,
+  resolveKopContent,
+  resolvePaperSizeMm,
+  resolvePrintSettings,
+} from './printSettings.ts';
 import type {
   AdminAttendanceRow,
   AppSettings,
   MonthlyEvaluationData,
   PerformanceReport,
+  PrintSettings,
 } from './types.ts';
 
 interface LoadedImage {
@@ -39,34 +50,45 @@ interface LoadedImage {
   height: number;
 }
 
+interface LayoutMetrics {
+  ps: PrintSettings;
+  pageW: number; // mm
+  pageH: number; // mm
+  marginTop: number; // mm
+  marginBottom: number; // mm
+  marginLeft: number; // mm
+  marginRight: number; // mm
+  contentW: number; // mm
+  contentCenterX: number; // mm
+  pdfFont: 'helvetica' | 'times';
+  docxFont: string;
+  orientation: 'portrait' | 'landscape';
+}
+
 const DEFAULT_LOGO = '/assets/aistudio/Lambang_Kabupaten_Lumajang_f6bc338d.png';
-const DEFAULT_KOP_ADDRESS = 'Jl. Ampera No. 87 Dusun Gumukmas. Telp.(033).Fax.(0334).';
-const DEFAULT_KOP_EMAIL = 'pmdsupiturang@gmail.com';
-const DEFAULT_KOP_POSTAL = 'Supiturang, Pronojiwo 67374';
 
-// Official F4 / Folio dimensions & requested margins
-const F4_WIDTH_MM = 210;
-const F4_HEIGHT_MM = 330;
-const MARGIN_TOP_MM = 10; // 1 cm
-const MARGIN_BOTTOM_MM = 10; // 1 cm
-const MARGIN_LEFT_MM = 20; // 2 cm
-const MARGIN_RIGHT_MM = 10; // 1 cm
-const CONTENT_W_MM = F4_WIDTH_MM - MARGIN_LEFT_MM - MARGIN_RIGHT_MM; // 180 mm
-const CONTENT_CENTER_X = MARGIN_LEFT_MM + CONTENT_W_MM / 2; // 110 mm
-
-function resolveKopAddress(settings: AppSettings | null): {
-  isSupiturang: boolean;
-  addressLine: string;
-} {
-  const isSupiturang =
-    !settings?.villageName || settings.villageName.toUpperCase().includes('SUPITURANG');
-  const rawAddr = settings?.addressText?.trim() || '';
-  const addressLine =
-    isSupiturang &&
-    (!rawAddr || rawAddr.toLowerCase().startsWith('kantor pemerintah desa supiturang'))
-      ? DEFAULT_KOP_ADDRESS
-      : rawAddr || DEFAULT_KOP_ADDRESS;
-  return { isSupiturang, addressLine };
+function getMetrics(settings: AppSettings | null, override?: PrintSettings): LayoutMetrics {
+  const ps = override ?? resolvePrintSettings(settings?.printSettings);
+  const paper = resolvePaperSizeMm(ps);
+  const marginTop = cmToMm(ps.marginTopCm);
+  const marginBottom = cmToMm(ps.marginBottomCm);
+  const marginLeft = cmToMm(ps.marginLeftCm);
+  const marginRight = cmToMm(ps.marginRightCm);
+  const contentW = Math.max(40, paper.widthMm - marginLeft - marginRight);
+  return {
+    ps,
+    pageW: paper.widthMm,
+    pageH: paper.heightMm,
+    marginTop,
+    marginBottom,
+    marginLeft,
+    marginRight,
+    contentW,
+    contentCenterX: marginLeft + contentW / 2,
+    pdfFont: getPdfFontFamily(ps.fontFamily),
+    docxFont: getDocxFontFamily(ps.fontFamily),
+    orientation: ps.orientation,
+  };
 }
 
 function triggerBlobDownload(blob: Blob, filename: string) {
@@ -92,7 +114,6 @@ async function fetchImageAsAsset(url: string, requireAuth = false): Promise<Load
     const blob = await res.blob();
     const mime = (blob.type || '').toLowerCase();
 
-    // Load into HTMLImageElement to read natural dimensions & normalize webp -> png
     const objUrl = URL.createObjectURL(blob);
     try {
       const img = await new Promise<HTMLImageElement>((resolve, reject) => {
@@ -103,8 +124,6 @@ async function fetchImageAsAsset(url: string, requireAuth = false): Promise<Load
       });
       const width = img.naturalWidth || 400;
       const height = img.naturalHeight || 400;
-
-      // Keep PNG as PNG (preserves transparency!), convert WebP to JPEG for universal PDF/DOCX compatibility
       const isPng = mime.includes('png') || url.toLowerCase().endsWith('.png');
       const isJpeg = mime.includes('jpeg') || mime.includes('jpg') || url.toLowerCase().endsWith('.jpg');
 
@@ -126,7 +145,6 @@ async function fetchImageAsAsset(url: string, requireAuth = false): Promise<Load
         };
       }
 
-      // Normalize WebP or unknown type via canvas to JPEG
       const canvas = document.createElement('canvas');
       canvas.width = width;
       canvas.height = height;
@@ -155,13 +173,59 @@ async function fetchImageAsAsset(url: string, requireAuth = false): Promise<Load
   }
 }
 
-async function loadLogo(settings: AppSettings | null): Promise<LoadedImage | null> {
+async function convertToGrayscale(asset: LoadedImage): Promise<LoadedImage> {
+  if (typeof document === 'undefined' || typeof Image === 'undefined') return asset;
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('Gagal memproses logo grayscale'));
+      el.src = asset.dataUrl;
+    });
+    const canvas = document.createElement('canvas');
+    canvas.width = img.naturalWidth || asset.width;
+    canvas.height = img.naturalHeight || asset.height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return asset;
+    ctx.drawImage(img, 0, 0);
+    const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const d = imgData.data;
+    for (let i = 0; i < d.length; i += 4) {
+      const lum = Math.round(0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]);
+      d[i] = lum;
+      d[i + 1] = lum;
+      d[i + 2] = lum;
+    }
+    ctx.putImageData(imgData, 0, 0);
+    const dataUrl = canvas.toDataURL('image/png');
+    const bin = atob(dataUrl.split(',')[1] || '');
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return {
+      dataUrl,
+      bytes,
+      format: 'PNG',
+      docxType: 'png',
+      width: canvas.width,
+      height: canvas.height,
+    };
+  } catch {
+    return asset;
+  }
+}
+
+async function loadLogo(
+  settings: AppSettings | null,
+  ps: PrintSettings,
+): Promise<LoadedImage | null> {
+  if (!ps.showKop || !ps.showLogo) return null;
   const url = settings?.logoUrl || DEFAULT_LOGO;
   let img = await fetchImageAsAsset(url, false);
   if (!img && url !== DEFAULT_LOGO) {
     img = await fetchImageAsAsset(DEFAULT_LOGO, false);
   }
-  return img;
+  if (!img) return null;
+  return ps.logoColorMode === 'grayscale' ? convertToGrayscale(img) : img;
 }
 
 function fitDimensions(
@@ -180,89 +244,122 @@ function getLastTableY(doc: jsPDF, fallback: number): number {
   return typeof maybe?.finalY === 'number' ? maybe.finalY : fallback;
 }
 
+function createPdfDoc(m: LayoutMetrics): jsPDF {
+  return new jsPDF({
+    orientation: m.orientation,
+    unit: 'mm',
+    format: [m.pageW, m.pageH],
+  });
+}
+
+function ptToMm(pt: number): number {
+  return pt * 0.352778;
+}
+
 function drawPdfKopSurat(
   doc: jsPDF,
   settings: AppSettings | null,
   logo: LoadedImage | null,
+  m: LayoutMetrics,
 ): number {
-  const { isSupiturang, addressLine } = resolveKopAddress(settings);
-  const topY = MARGIN_TOP_MM;
+  const { ps } = m;
+  if (!ps.showKop) return m.marginTop;
 
-  // Text block spans topY (cap-top of PEMERINTAH) to textBottom (bottom of Supiturang / address)
-  const logoTargetH = isSupiturang ? 29.4 : 22.2;
+  const kop = resolveKopContent(settings, ps);
+  const topY = m.marginTop;
+  const weight = ps.kopBold ? 'bold' : 'normal';
+
+  const cap1Mm = ptToMm(ps.kopFontSizeLine1) * 0.72;
+  const line1Y = topY + cap1Mm + 0.1;
+  const line2Y = line1Y + ptToMm(ps.kopFontSizeLine2) * 1.07;
+  const line3Y = line2Y + ptToMm(ps.kopFontSizeLine3) * 1.04;
+  const addrY = line3Y + ptToMm(ps.kopFontSizeAddress) * 1.48;
+
+  let cursorY = addrY;
+  const hasEmail = Boolean(kop.emailLine);
+  const hasPostal = Boolean(kop.postalLine);
+  let emailY = cursorY;
+  let postalY = cursorY;
+  if (hasEmail) {
+    emailY = cursorY + ptToMm(ps.kopFontSizeAddress) * 1.25;
+    cursorY = emailY;
+  }
+  if (hasPostal) {
+    postalY = cursorY + ptToMm(ps.kopFontSizeAddress) * 1.22;
+    cursorY = postalY;
+  }
+
+  const textBottomY = cursorY + ptToMm(ps.kopFontSizeAddress) * 0.28;
+  const logoTargetH = Math.max(14, textBottomY - topY);
+
   if (logo) {
     const fitted = fitDimensions(logo.width, logo.height, 26, logoTargetH);
     const logoOffsetY = (logoTargetH - fitted.h) / 2;
-    doc.addImage(
-      logo.dataUrl,
-      logo.format,
-      MARGIN_LEFT_MM,
-      topY + logoOffsetY,
-      fitted.w,
-      fitted.h,
-    );
+    doc.addImage(logo.dataUrl, logo.format, m.marginLeft, topY + logoOffsetY, fitted.w, fitted.h);
   }
 
-  // Center ALL letterhead text relative to the full double bottom border width
-  const textCenterX = CONTENT_CENTER_X;
-
-  doc.setFont('helvetica', 'normal');
+  // Always center letterhead text over the FULL content width (same center as bottom border)
+  const textCenterX = m.contentCenterX;
+  doc.setFont(m.pdfFont, weight);
   doc.setTextColor(0, 0, 0);
-  doc.setFontSize(13.5);
-  doc.text(
-    `PEMERINTAH ${(settings?.regencyName || 'KABUPATEN LUMAJANG').toUpperCase()}`,
-    textCenterX,
-    topY + 3.5,
-    { align: 'center' },
-  );
-  doc.setFontSize(17);
-  doc.text(
-    (settings?.districtName || 'KECAMATAN PRONOJIWO').toUpperCase(),
-    textCenterX,
-    topY + 9.9,
-    { align: 'center' },
-  );
-  doc.setFontSize(20);
-  doc.text(
-    (settings?.villageName || 'DESA SUPITURANG').toUpperCase(),
-    textCenterX,
-    topY + 17.2,
-    { align: 'center' },
-  );
 
-  doc.setFontSize(8.5);
-  doc.text(addressLine, textCenterX, topY + 21.6, { align: 'center' });
+  doc.setFontSize(ps.kopFontSizeLine1);
+  doc.text(kop.line1, textCenterX, line1Y, { align: 'center' });
 
-  let lineBottom = topY + 24.6;
-  if (isSupiturang) {
+  doc.setFontSize(ps.kopFontSizeLine2);
+  doc.text(kop.line2, textCenterX, line2Y, { align: 'center' });
+
+  doc.setFontSize(ps.kopFontSizeLine3);
+  doc.text(kop.line3, textCenterX, line3Y, { align: 'center' });
+
+  doc.setFont(m.pdfFont, 'normal');
+  doc.setFontSize(ps.kopFontSizeAddress);
+  doc.text(kop.addressLine, textCenterX, addrY, { align: 'center' });
+
+  if (hasEmail) {
     const prefix = 'email: ';
-    const emailW = doc.getTextWidth(DEFAULT_KOP_EMAIL);
+    const emailW = doc.getTextWidth(kop.emailLine);
     const prefixW = doc.getTextWidth(prefix);
     const startX = textCenterX - (prefixW + emailW) / 2;
     doc.setTextColor(0, 0, 0);
-    doc.text(prefix, startX, topY + 25.2);
+    doc.text(prefix, startX, emailY);
     doc.setTextColor(0, 0, 255);
-    doc.text(DEFAULT_KOP_EMAIL, startX + prefixW, topY + 25.2);
+    doc.text(kop.emailLine, startX + prefixW, emailY);
     doc.setDrawColor(0, 0, 255);
     doc.setLineWidth(0.2);
-    doc.line(startX + prefixW, topY + 25.7, startX + prefixW + emailW, topY + 25.7);
+    doc.line(startX + prefixW, emailY + 0.5, startX + prefixW + emailW, emailY + 0.5);
     doc.setTextColor(0, 0, 0);
-    doc.text(DEFAULT_KOP_POSTAL, textCenterX, topY + 28.8, { align: 'center' });
-    lineBottom = topY + 31.8;
   }
 
-  // Double horizontal line separating letterhead from document body
-  doc.setDrawColor(0, 0, 0);
-  doc.setLineWidth(0.7);
-  doc.line(MARGIN_LEFT_MM, lineBottom, F4_WIDTH_MM - MARGIN_RIGHT_MM, lineBottom);
-  doc.setLineWidth(0.25);
-  doc.line(MARGIN_LEFT_MM, lineBottom + 1.2, F4_WIDTH_MM - MARGIN_RIGHT_MM, lineBottom + 1.2);
+  if (hasPostal) {
+    doc.setTextColor(0, 0, 0);
+    doc.text(kop.postalLine, textCenterX, postalY, { align: 'center' });
+  }
+
+  const lineBottom = textBottomY + 2.4;
+  if (ps.kopBorderStyle === 'double') {
+    doc.setDrawColor(0, 0, 0);
+    doc.setLineWidth(0.7);
+    doc.line(m.marginLeft, lineBottom, m.pageW - m.marginRight, lineBottom);
+    doc.setLineWidth(0.25);
+    doc.line(m.marginLeft, lineBottom + 1.2, m.pageW - m.marginRight, lineBottom + 1.2);
+    doc.setTextColor(15, 23, 42);
+    return lineBottom + 6.5;
+  }
+  if (ps.kopBorderStyle === 'single') {
+    doc.setDrawColor(0, 0, 0);
+    doc.setLineWidth(0.5);
+    doc.line(m.marginLeft, lineBottom, m.pageW - m.marginRight, lineBottom);
+    doc.setTextColor(15, 23, 42);
+    return lineBottom + 5.5;
+  }
   doc.setTextColor(15, 23, 42);
-  return lineBottom + 6.5;
+  return lineBottom + 3.5;
 }
 
 function drawPdfSignatures(
   doc: jsPDF,
+  m: LayoutMetrics,
   startY: number,
   leftTop: string,
   leftRole: string,
@@ -271,28 +368,32 @@ function drawPdfSignatures(
   rightRole: string,
   rightName: string,
 ) {
+  if (!m.ps.showSignatures) return;
+  const sigSpace = m.ps.signatureSpaceMm;
+  const totalH = sigSpace + 14;
   let y = startY;
-  if (y + 30 > F4_HEIGHT_MM - MARGIN_BOTTOM_MM) {
+  if (y + totalH > m.pageH - m.marginBottom) {
     doc.addPage();
-    y = MARGIN_TOP_MM + 4;
+    y = m.marginTop + 4;
   }
-  const leftX = MARGIN_LEFT_MM + CONTENT_W_MM * 0.23;
-  const rightX = MARGIN_LEFT_MM + CONTENT_W_MM * 0.77;
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(9.5);
+  const leftX = m.marginLeft + m.contentW * 0.23;
+  const rightX = m.marginLeft + m.contentW * 0.77;
+  doc.setFont(m.pdfFont, 'normal');
+  doc.setFontSize(m.ps.signatureFontSize);
   doc.text(leftTop, leftX, y, { align: 'center' });
   doc.text(rightTop, rightX, y, { align: 'center' });
-  doc.setFont('helvetica', 'bold');
+  doc.setFont(m.pdfFont, 'bold');
   doc.text(leftRole, leftX, y + 4.8, { align: 'center' });
   doc.text(rightRole, rightX, y + 4.8, { align: 'center' });
 
-  doc.text(leftName, leftX, y + 24, { align: 'center' });
-  doc.text(rightName, rightX, y + 24, { align: 'center' });
+  const nameY = y + 6.5 + sigSpace;
+  doc.text(leftName, leftX, nameY, { align: 'center' });
+  doc.text(rightName, rightX, nameY, { align: 'center' });
   const lw = doc.getTextWidth(leftName);
   const rw = doc.getTextWidth(rightName);
   doc.setLineWidth(0.25);
-  doc.line(leftX - lw / 2, y + 25, leftX + lw / 2, y + 25);
-  doc.line(rightX - rw / 2, y + 25, rightX + rw / 2, y + 25);
+  doc.line(leftX - lw / 2, nameY + 1, leftX + lw / 2, nameY + 1);
+  doc.line(rightX - rw / 2, nameY + 1, rightX + rw / 2, nameY + 1);
 }
 
 // ---------- DOCX Helpers ----------
@@ -315,12 +416,24 @@ const ALL_TABLE_BORDERS = {
   insideVertical: THIN_BORDER,
 };
 
-function buildDocxKopSurat(settings: AppSettings | null, logo: LoadedImage | null): Table {
-  const { isSupiturang, addressLine } = resolveKopAddress(settings);
+function buildDocxKopSurat(
+  settings: AppSettings | null,
+  logo: LoadedImage | null,
+  m: LayoutMetrics,
+): Table | null {
+  const { ps, docxFont } = m;
+  if (!ps.showKop) return null;
+
+  const kop = resolveKopContent(settings, ps);
+  const linesCountExtra = (kop.emailLine ? 1 : 0) + (kop.postalLine ? 1 : 0);
+  const targetH = Math.round(
+    (ps.kopFontSizeLine1 + ps.kopFontSizeLine2 + ps.kopFontSizeLine3) * 1.45 +
+      ps.kopFontSizeAddress * (1.6 + linesCountExtra * 1.35),
+  );
+
   const logoCellChildren: Paragraph[] = [];
-  if (logo) {
-    const targetH = isSupiturang ? 111 : 84;
-    const fitted = fitDimensions(logo.width, logo.height, 88, targetH);
+  if (logo && ps.showLogo) {
+    const fitted = fitDimensions(logo.width, logo.height, 92, Math.max(58, targetH));
     logoCellChildren.push(
       new Paragraph({
         alignment: AlignmentType.LEFT,
@@ -341,78 +454,91 @@ function buildDocxKopSurat(settings: AppSettings | null, logo: LoadedImage | nul
   const textParagraphs: Paragraph[] = [
     new Paragraph({
       alignment: AlignmentType.CENTER,
-      spacing: { before: 0, after: 10, line: 230 },
+      spacing: { before: 0, after: 10, line: Math.round(ps.kopFontSizeLine1 * 17) },
       children: [
         new TextRun({
-          text: `PEMERINTAH ${(settings?.regencyName || 'KABUPATEN LUMAJANG').toUpperCase()}`,
-          font: 'Arial',
-          size: 27, // 13.5pt
+          text: kop.line1,
+          font: docxFont,
+          bold: ps.kopBold,
+          size: Math.round(ps.kopFontSizeLine1 * 2),
           color: '000000',
         }),
       ],
     }),
     new Paragraph({
       alignment: AlignmentType.CENTER,
-      spacing: { before: 0, after: 10, line: 270 },
+      spacing: { before: 0, after: 10, line: Math.round(ps.kopFontSizeLine2 * 16) },
       children: [
         new TextRun({
-          text: (settings?.districtName || 'KECAMATAN PRONOJIWO').toUpperCase(),
-          font: 'Arial',
-          size: 34, // 17pt
+          text: kop.line2,
+          font: docxFont,
+          bold: ps.kopBold,
+          size: Math.round(ps.kopFontSizeLine2 * 2),
           color: '000000',
         }),
       ],
     }),
     new Paragraph({
       alignment: AlignmentType.CENTER,
-      spacing: { before: 0, after: 40, line: 300 },
+      spacing: { before: 0, after: 40, line: Math.round(ps.kopFontSizeLine3 * 15) },
       children: [
         new TextRun({
-          text: (settings?.villageName || 'DESA SUPITURANG').toUpperCase(),
-          font: 'Arial',
-          size: 40, // 20pt
+          text: kop.line3,
+          font: docxFont,
+          bold: ps.kopBold,
+          size: Math.round(ps.kopFontSizeLine3 * 2),
           color: '000000',
         }),
       ],
     }),
     new Paragraph({
       alignment: AlignmentType.CENTER,
-      spacing: { before: 0, after: 10, line: 210 },
+      spacing: { before: 0, after: 10, line: Math.round(ps.kopFontSizeAddress * 24) },
       children: [
         new TextRun({
-          text: addressLine,
-          font: 'Arial',
-          size: 17, // 8.5pt
+          text: kop.addressLine,
+          font: docxFont,
+          size: Math.round(ps.kopFontSizeAddress * 2),
           color: '000000',
         }),
       ],
     }),
   ];
 
-  if (isSupiturang) {
+  if (kop.emailLine) {
     textParagraphs.push(
       new Paragraph({
         alignment: AlignmentType.CENTER,
-        spacing: { before: 0, after: 10, line: 210 },
+        spacing: { before: 0, after: 10, line: Math.round(ps.kopFontSizeAddress * 24) },
         children: [
-          new TextRun({ text: 'email: ', font: 'Arial', size: 17, color: '000000' }),
           new TextRun({
-            text: DEFAULT_KOP_EMAIL,
-            font: 'Arial',
-            size: 17,
+            text: 'email: ',
+            font: docxFont,
+            size: Math.round(ps.kopFontSizeAddress * 2),
+            color: '000000',
+          }),
+          new TextRun({
+            text: kop.emailLine,
+            font: docxFont,
+            size: Math.round(ps.kopFontSizeAddress * 2),
             color: '0000FF',
             underline: {},
           }),
         ],
       }),
+    );
+  }
+
+  if (kop.postalLine) {
+    textParagraphs.push(
       new Paragraph({
         alignment: AlignmentType.CENTER,
-        spacing: { before: 0, after: 0, line: 200 },
+        spacing: { before: 0, after: 0, line: Math.round(ps.kopFontSizeAddress * 23) },
         children: [
           new TextRun({
-            text: DEFAULT_KOP_POSTAL,
-            font: 'Arial',
-            size: 17,
+            text: kop.postalLine,
+            font: docxFont,
+            size: Math.round(ps.kopFontSizeAddress * 2),
             color: '000000',
           }),
         ],
@@ -420,7 +546,50 @@ function buildDocxKopSurat(settings: AppSettings | null, logo: LoadedImage | nul
     );
   }
 
-  // Symmetric 3-column layout ensures the letterhead text is centered precisely over the full double bottom line
+  const bottomBorder =
+    ps.kopBorderStyle === 'double'
+      ? { style: BorderStyle.DOUBLE, size: 12, color: '000000' }
+      : ps.kopBorderStyle === 'single'
+        ? { style: BorderStyle.SINGLE, size: 8, color: '000000' }
+        : NO_BORDER;
+
+  const sidePct = ps.showLogo && logo ? 14 : 0;
+  const midPct = 100 - sidePct * 2;
+  const rowCells: TableCell[] =
+    sidePct > 0
+      ? [
+          new TableCell({
+            width: { size: sidePct, type: WidthType.PERCENTAGE },
+            verticalAlign: 'center',
+            borders: ALL_NO_BORDERS,
+            margins: { bottom: 90 },
+            children: logoCellChildren,
+          }),
+          new TableCell({
+            width: { size: midPct, type: WidthType.PERCENTAGE },
+            verticalAlign: 'center',
+            borders: ALL_NO_BORDERS,
+            margins: { bottom: 90 },
+            children: textParagraphs,
+          }),
+          new TableCell({
+            width: { size: sidePct, type: WidthType.PERCENTAGE },
+            verticalAlign: 'center',
+            borders: ALL_NO_BORDERS,
+            margins: { bottom: 90 },
+            children: [new Paragraph({ text: '' })],
+          }),
+        ]
+      : [
+          new TableCell({
+            width: { size: 100, type: WidthType.PERCENTAGE },
+            verticalAlign: 'center',
+            borders: ALL_NO_BORDERS,
+            margins: { bottom: 90 },
+            children: textParagraphs,
+          }),
+        ];
+
   return new Table({
     width: { size: 100, type: WidthType.PERCENTAGE },
     borders: {
@@ -429,65 +598,52 @@ function buildDocxKopSurat(settings: AppSettings | null, logo: LoadedImage | nul
       right: NO_BORDER,
       insideHorizontal: NO_BORDER,
       insideVertical: NO_BORDER,
-      bottom: { style: BorderStyle.DOUBLE, size: 12, color: '000000' },
+      bottom: bottomBorder,
     },
-    rows: [
-      new TableRow({
-        children: [
-          new TableCell({
-            width: { size: 14, type: WidthType.PERCENTAGE },
-            verticalAlign: 'center',
-            borders: ALL_NO_BORDERS,
-            margins: { bottom: 90 },
-            children: logoCellChildren,
-          }),
-          new TableCell({
-            width: { size: 72, type: WidthType.PERCENTAGE },
-            verticalAlign: 'center',
-            borders: ALL_NO_BORDERS,
-            margins: { bottom: 90 },
-            children: textParagraphs,
-          }),
-          new TableCell({
-            width: { size: 14, type: WidthType.PERCENTAGE },
-            verticalAlign: 'center',
-            borders: ALL_NO_BORDERS,
-            margins: { bottom: 90 },
-            children: [new Paragraph({ text: '' })],
-          }),
-        ],
-      }),
-    ],
+    rows: [new TableRow({ children: rowCells })],
   });
 }
 
 function cell(
   text: string,
-  opts: { bold?: boolean; align?: (typeof AlignmentType)[keyof typeof AlignmentType]; shade?: boolean; size?: number; colSpan?: number } = {},
+  opts: {
+    bold?: boolean;
+    align?: (typeof AlignmentType)[keyof typeof AlignmentType];
+    shade?: boolean;
+    size?: number;
+    colSpan?: number;
+    font?: string;
+  } = {},
 ): TableCell {
   return new TableCell({
     columnSpan: opts.colSpan,
     shading: opts.shade
       ? { type: ShadingType.CLEAR, color: 'auto', fill: 'F1F5F9' }
       : undefined,
-    margins: { top: 80, bottom: 80, left: 100, right: 100 },
+    margins: { top: 75, bottom: 75, left: 95, right: 95 },
     children: [
       new Paragraph({
         alignment: opts.align ?? AlignmentType.LEFT,
-        children: [new TextRun({ text, bold: opts.bold, size: opts.size ?? 19 })],
+        children: [
+          new TextRun({ text, font: opts.font, bold: opts.bold, size: opts.size ?? 18 }),
+        ],
       }),
     ],
   });
 }
 
 function buildDocxSignatures(
+  m: LayoutMetrics,
   leftTop: string,
   leftRole: string,
   leftName: string,
   rightTop: string,
   rightRole: string,
   rightName: string,
-): Table {
+): Table | null {
+  if (!m.ps.showSignatures) return null;
+  const sigHalfPt = Math.round(m.ps.signatureFontSize * 2);
+  const spaceTwips = Math.round(m.ps.signatureSpaceMm * 56.7);
   return new Table({
     width: { size: 100, type: WidthType.PERCENTAGE },
     borders: ALL_NO_BORDERS,
@@ -498,24 +654,58 @@ function buildDocxSignatures(
             width: { size: 50, type: WidthType.PERCENTAGE },
             borders: ALL_NO_BORDERS,
             children: [
-              new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ text: leftTop, size: 20 })] }),
-              new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ text: leftRole, bold: true, size: 20 })] }),
-              new Paragraph({ text: '' }),
-              new Paragraph({ text: '' }),
-              new Paragraph({ text: '' }),
-              new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ text: leftName, bold: true, underline: {}, size: 20 })] }),
+              new Paragraph({
+                alignment: AlignmentType.CENTER,
+                children: [new TextRun({ text: leftTop, font: m.docxFont, size: sigHalfPt })],
+              }),
+              new Paragraph({
+                alignment: AlignmentType.CENTER,
+                spacing: { after: spaceTwips },
+                children: [
+                  new TextRun({ text: leftRole, font: m.docxFont, bold: true, size: sigHalfPt }),
+                ],
+              }),
+              new Paragraph({
+                alignment: AlignmentType.CENTER,
+                children: [
+                  new TextRun({
+                    text: leftName,
+                    font: m.docxFont,
+                    bold: true,
+                    underline: {},
+                    size: sigHalfPt,
+                  }),
+                ],
+              }),
             ],
           }),
           new TableCell({
             width: { size: 50, type: WidthType.PERCENTAGE },
             borders: ALL_NO_BORDERS,
             children: [
-              new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ text: rightTop, size: 20 })] }),
-              new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ text: rightRole, bold: true, size: 20 })] }),
-              new Paragraph({ text: '' }),
-              new Paragraph({ text: '' }),
-              new Paragraph({ text: '' }),
-              new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ text: rightName, bold: true, underline: {}, size: 20 })] }),
+              new Paragraph({
+                alignment: AlignmentType.CENTER,
+                children: [new TextRun({ text: rightTop, font: m.docxFont, size: sigHalfPt })],
+              }),
+              new Paragraph({
+                alignment: AlignmentType.CENTER,
+                spacing: { after: spaceTwips },
+                children: [
+                  new TextRun({ text: rightRole, font: m.docxFont, bold: true, size: sigHalfPt }),
+                ],
+              }),
+              new Paragraph({
+                alignment: AlignmentType.CENTER,
+                children: [
+                  new TextRun({
+                    text: rightName,
+                    font: m.docxFont,
+                    bold: true,
+                    underline: {},
+                    size: sigHalfPt,
+                  }),
+                ],
+              }),
             ],
           }),
         ],
@@ -524,16 +714,25 @@ function buildDocxSignatures(
   });
 }
 
-function a4DocProperties() {
+function buildDocProperties(m: LayoutMetrics) {
+  const { ps } = m;
+  const paper = resolvePaperSizeMm(ps);
+  const portraitWT = cmToTwips(paper.baseWidthCm);
+  const portraitHT = cmToTwips(paper.baseHeightCm);
   return {
     page: {
       size: {
-        // F4 / Folio in twips: 210mm x 330mm (21 x 33 cm)
-        width: 11906,
-        height: 18709,
+        width: m.orientation === 'landscape' ? portraitHT : portraitWT,
+        height: m.orientation === 'landscape' ? portraitWT : portraitHT,
+        orientation:
+          m.orientation === 'landscape' ? PageOrientation.LANDSCAPE : PageOrientation.PORTRAIT,
       },
-      // Margins: top 1cm (567), bottom 1cm (567), left 2cm (1134), right 1cm (567)
-      margin: { top: 567, bottom: 567, left: 1134, right: 567 },
+      margin: {
+        top: cmToTwips(ps.marginTopCm),
+        bottom: cmToTwips(ps.marginBottomCm),
+        left: cmToTwips(ps.marginLeftCm),
+        right: cmToTwips(ps.marginRightCm),
+      },
     },
   };
 }
@@ -546,27 +745,32 @@ export async function exportDailyAttendancePdf(
   settings: AppSettings | null,
   date: string,
   rows: AdminAttendanceRow[],
+  printSettings?: PrintSettings,
 ) {
-  const logo = await loadLogo(settings);
-  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: [F4_WIDTH_MM, F4_HEIGHT_MM] });
-  let y = drawPdfKopSurat(doc, settings, logo);
+  const m = getMetrics(settings, printSettings);
+  const kop = resolveKopContent(settings, m.ps);
+  const logo = await loadLogo(settings, m.ps);
+  const doc = createPdfDoc(m);
+  const y = drawPdfKopSurat(doc, settings, logo, m);
 
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(11.5);
-  doc.text('REKAPITULASI PRESENSI HARIAN PERANGKAT DESA', CONTENT_CENTER_X, y + 2, { align: 'center' });
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(9.5);
+  doc.setFont(m.pdfFont, 'bold');
+  doc.setFontSize(m.ps.titleFontSize);
+  doc.text('REKAPITULASI PRESENSI HARIAN PERANGKAT DESA', m.contentCenterX, y + 2, {
+    align: 'center',
+  });
+  doc.setFont(m.pdfFont, 'normal');
+  doc.setFontSize(Math.max(7.5, m.ps.bodyFontSize));
   const holidayInfo = getJakartaHolidayInfoClient(date);
   doc.text(
     `Tanggal: ${formatIndonesianDateClient(date)} · Zona Waktu: Asia/Jakarta (WIB)${holidayInfo.isWeekend && holidayInfo.holidayLabel ? ` · ${holidayInfo.holidayLabel}` : ''}`,
-    CONTENT_CENTER_X,
-    y + 7.5,
+    m.contentCenterX,
+    y + 7.2,
     { align: 'center' },
   );
 
   autoTable(doc, {
-    startY: y + 12,
-    margin: { top: MARGIN_TOP_MM, bottom: MARGIN_BOTTOM_MM, left: MARGIN_LEFT_MM, right: MARGIN_RIGHT_MM },
+    startY: y + 11.5,
+    margin: { top: m.marginTop, bottom: m.marginBottom, left: m.marginLeft, right: m.marginRight },
     head: [['No', 'NRP / ID', 'Nama', 'Jabatan', 'Jam Masuk', 'Jam Pulang', 'Keterangan']],
     body: rows.map((r) => [
       String(r.no),
@@ -577,7 +781,14 @@ export async function exportDailyAttendancePdf(
       r.checkOutTime,
       [formatAttendanceStatusDisplay(r.status, r.workDate || date), r.notes].filter(Boolean).join(' — '),
     ]),
-    styles: { fontSize: 8.2, cellPadding: 2.1, textColor: [15, 23, 42], lineColor: [30, 41, 59], lineWidth: 0.2 },
+    styles: {
+      font: m.pdfFont,
+      fontSize: Math.max(6.5, m.ps.bodyFontSize - 0.6),
+      cellPadding: 1.9,
+      textColor: [15, 23, 42],
+      lineColor: [30, 41, 59],
+      lineWidth: 0.2,
+    },
     headStyles: { fillColor: [241, 245, 249], textColor: [15, 23, 42], fontStyle: 'bold', halign: 'center' },
     columnStyles: {
       0: { halign: 'center', cellWidth: 8 },
@@ -588,24 +799,25 @@ export async function exportDailyAttendancePdf(
   });
 
   const afterTable = getLastTableY(doc, y + 30);
-  doc.setFontSize(7.5);
+  doc.setFontSize(Math.max(6.5, m.ps.bodyFontSize - 1.3));
   doc.setTextColor(71, 85, 105);
   doc.text(
     'Keterangan Kode Status: H = Hadir · DL = Dinas Luar · S = Sakit · I = Izin · A = Alpha (Tanpa Keterangan) · C = Cuti · Sabtu & Minggu = Hari Libur',
-    MARGIN_LEFT_MM,
-    afterTable + 5,
+    m.marginLeft,
+    afterTable + 4.8,
   );
   doc.setTextColor(15, 23, 42);
 
   drawPdfSignatures(
     doc,
-    afterTable + 16,
-    'Mengetahui,',
-    settings?.headTitle || 'KEPALA DESA SUPITURANG',
-    settings?.headName || 'NURUL YAKIN PRIBADI',
-    `Supiturang, ${formatIndonesianDateClient(date)}`,
-    'Admin / Sekretaris Desa',
-    '( ........................................ )',
+    m,
+    afterTable + 14,
+    kop.leftLabel,
+    kop.leftTitle,
+    kop.leftName,
+    `${kop.place}, ${formatIndonesianDateClient(date)}`,
+    kop.rightTitleDaily,
+    kop.rightNameDaily,
   );
 
   doc.save(`rekap-presensi-supiturang-${date}.pdf`);
@@ -615,93 +827,108 @@ export async function exportDailyAttendanceWord(
   settings: AppSettings | null,
   date: string,
   rows: AdminAttendanceRow[],
+  printSettings?: PrintSettings,
 ) {
-  const logo = await loadLogo(settings);
+  const m = getMetrics(settings, printSettings);
+  const kop = resolveKopContent(settings, m.ps);
+  const logo = await loadLogo(settings, m.ps);
+  const bodyHalf = Math.round(m.ps.bodyFontSize * 2);
+  const headHalf = Math.max(13, bodyHalf - 1);
+  const titleHalf = Math.round(m.ps.titleFontSize * 2);
+
   const tableRows: TableRow[] = [
     new TableRow({
       tableHeader: true,
       children: [
-        cell('No', { bold: true, shade: true, align: AlignmentType.CENTER, size: 18 }),
-        cell('NRP / ID', { bold: true, shade: true, size: 18 }),
-        cell('Nama', { bold: true, shade: true, size: 18 }),
-        cell('Jabatan', { bold: true, shade: true, size: 18 }),
-        cell('Jam Masuk', { bold: true, shade: true, align: AlignmentType.CENTER, size: 18 }),
-        cell('Jam Pulang', { bold: true, shade: true, align: AlignmentType.CENTER, size: 18 }),
-        cell('Keterangan', { bold: true, shade: true, size: 18 }),
+        cell('No', { bold: true, shade: true, align: AlignmentType.CENTER, size: headHalf, font: m.docxFont }),
+        cell('NRP / ID', { bold: true, shade: true, size: headHalf, font: m.docxFont }),
+        cell('Nama', { bold: true, shade: true, size: headHalf, font: m.docxFont }),
+        cell('Jabatan', { bold: true, shade: true, size: headHalf, font: m.docxFont }),
+        cell('Jam Masuk', { bold: true, shade: true, align: AlignmentType.CENTER, size: headHalf, font: m.docxFont }),
+        cell('Jam Pulang', { bold: true, shade: true, align: AlignmentType.CENTER, size: headHalf, font: m.docxFont }),
+        cell('Keterangan', { bold: true, shade: true, size: headHalf, font: m.docxFont }),
       ],
     }),
     ...rows.map(
       (r) =>
         new TableRow({
           children: [
-            cell(String(r.no), { align: AlignmentType.CENTER, size: 17 }),
-            cell(r.nrp, { size: 17 }),
-            cell(r.fullName, { bold: true, size: 17 }),
-            cell(r.positionLabel, { size: 17 }),
-            cell(r.checkInTime, { align: AlignmentType.CENTER, size: 17 }),
-            cell(r.checkOutTime, { align: AlignmentType.CENTER, size: 17 }),
-            cell([formatAttendanceStatusDisplay(r.status, r.workDate || date), r.notes].filter(Boolean).join(' — '), { size: 17 }),
+            cell(String(r.no), { align: AlignmentType.CENTER, size: Math.max(12, bodyHalf - 1), font: m.docxFont }),
+            cell(r.nrp, { size: Math.max(12, bodyHalf - 1), font: m.docxFont }),
+            cell(r.fullName, { bold: true, size: Math.max(12, bodyHalf - 1), font: m.docxFont }),
+            cell(r.positionLabel, { size: Math.max(12, bodyHalf - 1), font: m.docxFont }),
+            cell(r.checkInTime, { align: AlignmentType.CENTER, size: Math.max(12, bodyHalf - 1), font: m.docxFont }),
+            cell(r.checkOutTime, { align: AlignmentType.CENTER, size: Math.max(12, bodyHalf - 1), font: m.docxFont }),
+            cell(
+              [formatAttendanceStatusDisplay(r.status, r.workDate || date), r.notes].filter(Boolean).join(' — '),
+              { size: Math.max(12, bodyHalf - 1), font: m.docxFont },
+            ),
           ],
         }),
     ),
   ];
 
   const holidayInfo = getJakartaHolidayInfoClient(date);
+  const children: (Paragraph | Table)[] = [];
+  const kopTable = buildDocxKopSurat(settings, logo, m);
+  if (kopTable) children.push(kopTable, new Paragraph({ text: '' }));
+
+  children.push(
+    new Paragraph({
+      alignment: AlignmentType.CENTER,
+      spacing: { after: 60 },
+      children: [
+        new TextRun({
+          text: 'REKAPITULASI PRESENSI HARIAN PERANGKAT DESA',
+          font: m.docxFont,
+          bold: true,
+          size: titleHalf,
+        }),
+      ],
+    }),
+    new Paragraph({
+      alignment: AlignmentType.CENTER,
+      spacing: { after: 180 },
+      children: [
+        new TextRun({
+          text: `Tanggal: ${formatIndonesianDateClient(date)} · Zona Waktu: Asia/Jakarta (WIB)${holidayInfo.isWeekend && holidayInfo.holidayLabel ? ` · ${holidayInfo.holidayLabel}` : ''}`,
+          font: m.docxFont,
+          size: bodyHalf,
+          color: '334155',
+        }),
+      ],
+    }),
+    new Table({
+      width: { size: 100, type: WidthType.PERCENTAGE },
+      borders: ALL_TABLE_BORDERS,
+      rows: tableRows,
+    }),
+    new Paragraph({
+      spacing: { before: 120, after: 260 },
+      children: [
+        new TextRun({
+          text: 'Keterangan Kode Status: H = Hadir · DL = Dinas Luar · S = Sakit · I = Izin · A = Alpha (Tanpa Keterangan) · C = Cuti · Sabtu & Minggu = Hari Libur',
+          font: m.docxFont,
+          size: Math.max(12, bodyHalf - 3),
+          color: '475569',
+        }),
+      ],
+    }),
+  );
+
+  const sigTable = buildDocxSignatures(
+    m,
+    kop.leftLabel,
+    kop.leftTitle,
+    kop.leftName,
+    `${kop.place}, ${formatIndonesianDateClient(date)}`,
+    kop.rightTitleDaily,
+    kop.rightNameDaily,
+  );
+  if (sigTable) children.push(sigTable);
+
   const doc = new Document({
-    sections: [
-      {
-        properties: a4DocProperties(),
-        children: [
-          buildDocxKopSurat(settings, logo),
-          new Paragraph({ text: '' }),
-          new Paragraph({
-            alignment: AlignmentType.CENTER,
-            spacing: { after: 60 },
-            children: [
-              new TextRun({
-                text: 'REKAPITULASI PRESENSI HARIAN PERANGKAT DESA',
-                bold: true,
-                size: 24,
-              }),
-            ],
-          }),
-          new Paragraph({
-            alignment: AlignmentType.CENTER,
-            spacing: { after: 200 },
-            children: [
-              new TextRun({
-                text: `Tanggal: ${formatIndonesianDateClient(date)} · Zona Waktu: Asia/Jakarta (WIB)${holidayInfo.isWeekend && holidayInfo.holidayLabel ? ` · ${holidayInfo.holidayLabel}` : ''}`,
-                size: 19,
-                color: '334155',
-              }),
-            ],
-          }),
-          new Table({
-            width: { size: 100, type: WidthType.PERCENTAGE },
-            borders: ALL_TABLE_BORDERS,
-            rows: tableRows,
-          }),
-          new Paragraph({
-            spacing: { before: 140, after: 320 },
-            children: [
-              new TextRun({
-                text: 'Keterangan Kode Status: H = Hadir · DL = Dinas Luar · S = Sakit · I = Izin · A = Alpha (Tanpa Keterangan) · C = Cuti · Sabtu & Minggu = Hari Libur',
-                size: 15,
-                color: '475569',
-              }),
-            ],
-          }),
-          buildDocxSignatures(
-            'Mengetahui,',
-            settings?.headTitle || 'KEPALA DESA SUPITURANG',
-            settings?.headName || 'NURUL YAKIN PRIBADI',
-            `Supiturang, ${formatIndonesianDateClient(date)}`,
-            'Admin / Sekretaris Desa',
-            '( ........................................ )',
-          ),
-        ],
-      },
-    ],
+    sections: [{ properties: buildDocProperties(m), children }],
   });
 
   const blob = await Packer.toBlob(doc);
@@ -715,23 +942,26 @@ export async function exportDailyAttendanceWord(
 export async function exportSingleReportPdf(
   settings: AppSettings | null,
   report: PerformanceReport,
+  printSettings?: PrintSettings,
 ) {
+  const m = getMetrics(settings, printSettings);
+  const kop = resolveKopContent(settings, m.ps);
   const [logo, photo] = await Promise.all([
-    loadLogo(settings),
+    loadLogo(settings, m.ps),
     report.photoMediaId ? fetchImageAsAsset(`/api/media/${report.photoMediaId}`, true) : null,
   ]);
-  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: [F4_WIDTH_MM, F4_HEIGHT_MM] });
-  let y = drawPdfKopSurat(doc, settings, logo);
+  const doc = createPdfDoc(m);
+  let y = drawPdfKopSurat(doc, settings, logo, m);
 
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(11.5);
-  doc.text('LAPORAN KINERJA HARIAN PERANGKAT DESA', CONTENT_CENTER_X, y + 2, { align: 'center' });
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(9.5);
+  doc.setFont(m.pdfFont, 'bold');
+  doc.setFontSize(m.ps.titleFontSize);
+  doc.text('LAPORAN KINERJA HARIAN PERANGKAT DESA', m.contentCenterX, y + 2, { align: 'center' });
+  doc.setFont(m.pdfFont, 'normal');
+  doc.setFontSize(Math.max(7.5, m.ps.bodyFontSize));
   doc.text(
     `Tanggal Kegiatan: ${formatIndonesianDateClient(report.reportDate)} · Bagian ${report.section}`,
-    CONTENT_CENTER_X,
-    y + 7.5,
+    m.contentCenterX,
+    y + 7.2,
     { align: 'center' },
   );
 
@@ -764,43 +994,51 @@ export async function exportSingleReportPdf(
   infoRows.push(['Catatan Penilaian', report.ratingNote || '-']);
 
   autoTable(doc, {
-    startY: y + 12,
-    margin: { top: MARGIN_TOP_MM, bottom: MARGIN_BOTTOM_MM, left: MARGIN_LEFT_MM, right: MARGIN_RIGHT_MM },
+    startY: y + 11.5,
+    margin: { top: m.marginTop, bottom: m.marginBottom, left: m.marginLeft, right: m.marginRight },
     body: infoRows,
-    styles: { fontSize: 9, cellPadding: 2.5, textColor: [15, 23, 42], lineColor: [51, 65, 85], lineWidth: 0.2 },
+    styles: {
+      font: m.pdfFont,
+      fontSize: m.ps.bodyFontSize,
+      cellPadding: 2.3,
+      textColor: [15, 23, 42],
+      lineColor: [51, 65, 85],
+      lineWidth: 0.2,
+    },
     columnStyles: {
       0: { fontStyle: 'bold', fillColor: [248, 250, 252], cellWidth: 46 },
     },
   });
 
-  y = getLastTableY(doc, y + 80) + 6;
+  y = getLastTableY(doc, y + 75) + 6;
 
   if (photo) {
-    const fitted = fitDimensions(photo.width, photo.height, 136, 90);
-    if (y + fitted.h + 18 > F4_HEIGHT_MM - MARGIN_BOTTOM_MM) {
+    const fitted = fitDimensions(photo.width, photo.height, Math.min(136, m.contentW - 10), 86);
+    if (y + fitted.h + 18 > m.pageH - m.marginBottom) {
       doc.addPage();
-      y = MARGIN_TOP_MM + 4;
+      y = m.marginTop + 4;
     }
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(9.5);
-    doc.text('Dokumentasi Kegiatan', MARGIN_LEFT_MM, y);
-    const imgX = MARGIN_LEFT_MM + (CONTENT_W_MM - fitted.w) / 2;
+    doc.setFont(m.pdfFont, 'bold');
+    doc.setFontSize(m.ps.bodyFontSize);
+    doc.text('Dokumentasi Kegiatan', m.marginLeft, y);
+    const imgX = m.marginLeft + (m.contentW - fitted.w) / 2;
     doc.addImage(photo.dataUrl, photo.format, imgX, y + 3, fitted.w, fitted.h);
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8.5);
-    doc.text(`${formatIndonesianDateClient(report.reportDate)} · ${report.title}`, CONTENT_CENTER_X, y + fitted.h + 8, {
+    doc.setFont(m.pdfFont, 'normal');
+    doc.setFontSize(Math.max(7, m.ps.bodyFontSize - 0.5));
+    doc.text(`${formatIndonesianDateClient(report.reportDate)} · ${report.title}`, m.contentCenterX, y + fitted.h + 8, {
       align: 'center',
     });
-    y += fitted.h + 16;
+    y += fitted.h + 15;
   }
 
   drawPdfSignatures(
     doc,
-    y + 6,
-    'Mengetahui,',
-    settings?.headTitle || 'KEPALA DESA SUPITURANG',
-    settings?.headName || 'NURUL YAKIN PRIBADI',
-    `Supiturang, ${formatIndonesianDateClient(report.reportDate)}`,
+    m,
+    y + 5,
+    kop.leftLabel,
+    kop.leftTitle,
+    kop.leftName,
+    `${kop.place}, ${formatIndonesianDateClient(report.reportDate)}`,
     report.userPositionLabel,
     report.userName,
   );
@@ -811,11 +1049,16 @@ export async function exportSingleReportPdf(
 export async function exportSingleReportWord(
   settings: AppSettings | null,
   report: PerformanceReport,
+  printSettings?: PrintSettings,
 ) {
+  const m = getMetrics(settings, printSettings);
+  const kop = resolveKopContent(settings, m.ps);
   const [logo, photo] = await Promise.all([
-    loadLogo(settings),
+    loadLogo(settings, m.ps),
     report.photoMediaId ? fetchImageAsAsset(`/api/media/${report.photoMediaId}`, true) : null,
   ]);
+  const bodyHalf = Math.round(m.ps.bodyFontSize * 2);
+  const titleHalf = Math.round(m.ps.titleFontSize * 2);
 
   const rows: [string, string][] = [
     ['Nama Perangkat', report.userName],
@@ -845,21 +1088,26 @@ export async function exportSingleReportWord(
   rows.push(['Penilaian Admin', report.rating || 'Belum dinilai']);
   rows.push(['Catatan Penilaian', report.ratingNote || '-']);
 
-  const children: (Paragraph | Table)[] = [
-    buildDocxKopSurat(settings, logo),
-    new Paragraph({ text: '' }),
+  const children: (Paragraph | Table)[] = [];
+  const kopTable = buildDocxKopSurat(settings, logo, m);
+  if (kopTable) children.push(kopTable, new Paragraph({ text: '' }));
+
+  children.push(
     new Paragraph({
       alignment: AlignmentType.CENTER,
       spacing: { after: 60 },
-      children: [new TextRun({ text: 'LAPORAN KINERJA HARIAN PERANGKAT DESA', bold: true, size: 24 })],
+      children: [
+        new TextRun({ text: 'LAPORAN KINERJA HARIAN PERANGKAT DESA', font: m.docxFont, bold: true, size: titleHalf }),
+      ],
     }),
     new Paragraph({
       alignment: AlignmentType.CENTER,
-      spacing: { after: 200 },
+      spacing: { after: 180 },
       children: [
         new TextRun({
           text: `Tanggal Kegiatan: ${formatIndonesianDateClient(report.reportDate)} · Bagian ${report.section}`,
-          size: 19,
+          font: m.docxFont,
+          size: bodyHalf,
           color: '334155',
         }),
       ],
@@ -874,26 +1122,26 @@ export async function exportSingleReportWord(
               new TableCell({
                 width: { size: 32, type: WidthType.PERCENTAGE },
                 shading: { type: ShadingType.CLEAR, color: 'auto', fill: 'F8FAFC' },
-                margins: { top: 80, bottom: 80, left: 100, right: 100 },
-                children: [new Paragraph({ children: [new TextRun({ text: k, bold: true, size: 19 })] })],
+                margins: { top: 75, bottom: 75, left: 95, right: 95 },
+                children: [new Paragraph({ children: [new TextRun({ text: k, font: m.docxFont, bold: true, size: bodyHalf })] })],
               }),
               new TableCell({
                 width: { size: 68, type: WidthType.PERCENTAGE },
-                margins: { top: 80, bottom: 80, left: 100, right: 100 },
-                children: [new Paragraph({ children: [new TextRun({ text: v, size: 19 })] })],
+                margins: { top: 75, bottom: 75, left: 95, right: 95 },
+                children: [new Paragraph({ children: [new TextRun({ text: v, font: m.docxFont, size: bodyHalf })] })],
               }),
             ],
           }),
       ),
     }),
-  ];
+  );
 
   if (photo) {
     const fitted = fitDimensions(photo.width, photo.height, 440, 290);
     children.push(
       new Paragraph({
-        spacing: { before: 220, after: 80 },
-        children: [new TextRun({ text: 'Dokumentasi Kegiatan', bold: true, size: 20 })],
+        spacing: { before: 200, after: 70 },
+        children: [new TextRun({ text: 'Dokumentasi Kegiatan', font: m.docxFont, bold: true, size: bodyHalf })],
       }),
       new Paragraph({
         alignment: AlignmentType.CENTER,
@@ -907,11 +1155,12 @@ export async function exportSingleReportWord(
       }),
       new Paragraph({
         alignment: AlignmentType.CENTER,
-        spacing: { before: 60, after: 200 },
+        spacing: { before: 60, after: 180 },
         children: [
           new TextRun({
             text: `${formatIndonesianDateClient(report.reportDate)} · ${report.title}`,
-            size: 17,
+            font: m.docxFont,
+            size: Math.max(13, bodyHalf - 2),
             color: '475569',
           }),
         ],
@@ -921,19 +1170,19 @@ export async function exportSingleReportWord(
     children.push(new Paragraph({ text: '' }));
   }
 
-  children.push(
-    buildDocxSignatures(
-      'Mengetahui,',
-      settings?.headTitle || 'KEPALA DESA SUPITURANG',
-      settings?.headName || 'NURUL YAKIN PRIBADI',
-      `Supiturang, ${formatIndonesianDateClient(report.reportDate)}`,
-      report.userPositionLabel,
-      report.userName,
-    ),
+  const sigTable = buildDocxSignatures(
+    m,
+    kop.leftLabel,
+    kop.leftTitle,
+    kop.leftName,
+    `${kop.place}, ${formatIndonesianDateClient(report.reportDate)}`,
+    report.userPositionLabel,
+    report.userName,
   );
+  if (sigTable) children.push(sigTable);
 
   const doc = new Document({
-    sections: [{ properties: a4DocProperties(), children }],
+    sections: [{ properties: buildDocProperties(m), children }],
   });
 
   const blob = await Packer.toBlob(doc);
@@ -947,8 +1196,11 @@ export async function exportSingleReportWord(
 export async function exportMonthlyEvaluationPdf(
   settings: AppSettings | null,
   data: MonthlyEvaluationData,
+  printSettings?: PrintSettings,
 ) {
-  const logo = await loadLogo(settings);
+  const m = getMetrics(settings, printSettings);
+  const kop = resolveKopContent(settings, m.ps);
+  const logo = await loadLogo(settings, m.ps);
   const loadedPhotos = await Promise.all(
     data.photos.map(async (p) => ({
       meta: p,
@@ -956,21 +1208,24 @@ export async function exportMonthlyEvaluationPdf(
     })),
   );
 
-  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: [F4_WIDTH_MM, F4_HEIGHT_MM] });
-  let y = drawPdfKopSurat(doc, settings, logo);
+  const doc = createPdfDoc(m);
+  let y = drawPdfKopSurat(doc, settings, logo, m);
+  const tblFont = Math.max(6.2, m.ps.bodyFontSize - 1.2);
 
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(11.5);
-  doc.text('LEMBAR EVALUASI KINERJA BULANAN PERANGKAT DESA', CONTENT_CENTER_X, y + 2, { align: 'center' });
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(9.5);
-  doc.text(`Periode: ${formatIndonesianPeriodClient(data.period)}`, CONTENT_CENTER_X, y + 7.5, {
+  doc.setFont(m.pdfFont, 'bold');
+  doc.setFontSize(m.ps.titleFontSize);
+  doc.text('LEMBAR EVALUASI KINERJA BULANAN PERANGKAT DESA', m.contentCenterX, y + 2, {
+    align: 'center',
+  });
+  doc.setFont(m.pdfFont, 'normal');
+  doc.setFontSize(Math.max(7.5, m.ps.bodyFontSize));
+  doc.text(`Periode: ${formatIndonesianPeriodClient(data.period)}`, m.contentCenterX, y + 7.2, {
     align: 'center',
   });
 
   autoTable(doc, {
-    startY: y + 11,
-    margin: { top: MARGIN_TOP_MM, bottom: MARGIN_BOTTOM_MM, left: MARGIN_LEFT_MM, right: MARGIN_RIGHT_MM },
+    startY: y + 10.5,
+    margin: { top: m.marginTop, bottom: m.marginBottom, left: m.marginLeft, right: m.marginRight },
     theme: 'plain',
     body: [
       ['Pemerintah Desa', `: ${settings?.villageName || 'Desa Supiturang'}`],
@@ -978,19 +1233,19 @@ export async function exportMonthlyEvaluationPdf(
       ['NRP', `: ${data.subject.nrp || '-'}`],
       ['Jabatan', `: ${data.subject.positionLabel}`],
     ],
-    styles: { fontSize: 9, cellPadding: 1.2, textColor: [15, 23, 42] },
+    styles: { font: m.pdfFont, fontSize: m.ps.bodyFontSize, cellPadding: 1.1, textColor: [15, 23, 42] },
     columnStyles: { 0: { cellWidth: 38, fontStyle: 'bold' } },
   });
 
-  y = getLastTableY(doc, y + 32) + 5;
+  y = getLastTableY(doc, y + 30) + 4.5;
 
   // Bagian A
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9.5);
-  doc.text('Bagian A. Pelaksanaan Tupoksi Sesuai Jabatan (Perbup Lumajang No. 35 Tahun 2016)', MARGIN_LEFT_MM, y);
+  doc.setFont(m.pdfFont, 'bold');
+  doc.setFontSize(m.ps.bodyFontSize + 0.5);
+  doc.text('Bagian A. Pelaksanaan Tupoksi Sesuai Jabatan (Perbup Lumajang No. 35 Tahun 2016)', m.marginLeft, y);
   autoTable(doc, {
-    startY: y + 2.5,
-    margin: { top: MARGIN_TOP_MM, bottom: MARGIN_BOTTOM_MM, left: MARGIN_LEFT_MM, right: MARGIN_RIGHT_MM },
+    startY: y + 2.2,
+    margin: { top: m.marginTop, bottom: m.marginBottom, left: m.marginLeft, right: m.marginRight },
     head: [['No', 'Tupoksi & Rujukan', 'Rincian Kegiatan', 'Jumlah', 'Penilaian', 'Tanggal Sumber']],
     body:
       data.sectionA.length === 0
@@ -1003,20 +1258,20 @@ export async function exportMonthlyEvaluationPdf(
             `${row.averageLabel}${row.averageScore !== null ? ` (${row.averageScore})` : ''}`,
             row.sourceReports.map((s) => `${s.reportDate} (${s.quantity})`).join(', '),
           ]),
-    styles: { fontSize: 7.6, cellPadding: 1.9, textColor: [15, 23, 42], lineColor: [30, 41, 59], lineWidth: 0.2 },
+    styles: { font: m.pdfFont, fontSize: tblFont, cellPadding: 1.8, textColor: [15, 23, 42], lineColor: [30, 41, 59], lineWidth: 0.2 },
     headStyles: { fillColor: [241, 245, 249], textColor: [15, 23, 42], fontStyle: 'bold', halign: 'center' },
     columnStyles: { 0: { halign: 'center', cellWidth: 8 }, 3: { halign: 'center', cellWidth: 13 }, 4: { halign: 'center', cellWidth: 22 } },
   });
 
-  y = getLastTableY(doc, y + 20) + 6;
+  y = getLastTableY(doc, y + 20) + 5;
 
   // Bagian B
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9.5);
-  doc.text('Bagian B. Tugas Lain yang Diberikan Kepala Desa', MARGIN_LEFT_MM, y);
+  doc.setFont(m.pdfFont, 'bold');
+  doc.setFontSize(m.ps.bodyFontSize + 0.5);
+  doc.text('Bagian B. Tugas Lain yang Diberikan Kepala Desa', m.marginLeft, y);
   autoTable(doc, {
-    startY: y + 2.5,
-    margin: { top: MARGIN_TOP_MM, bottom: MARGIN_BOTTOM_MM, left: MARGIN_LEFT_MM, right: MARGIN_RIGHT_MM },
+    startY: y + 2.2,
+    margin: { top: m.marginTop, bottom: m.marginBottom, left: m.marginLeft, right: m.marginRight },
     head: [['No', 'Tugas Kepala Desa', 'Kegiatan Dilakukan', 'Jumlah', 'Penilaian', 'Tanggal Sumber']],
     body:
       data.sectionB.length === 0
@@ -1029,17 +1284,17 @@ export async function exportMonthlyEvaluationPdf(
             `${row.averageLabel}${row.averageScore !== null ? ` (${row.averageScore})` : ''}`,
             row.sourceReports.map((s) => `${s.reportDate} (${s.quantity})`).join(', '),
           ]),
-    styles: { fontSize: 7.6, cellPadding: 1.9, textColor: [15, 23, 42], lineColor: [30, 41, 59], lineWidth: 0.2 },
+    styles: { font: m.pdfFont, fontSize: tblFont, cellPadding: 1.8, textColor: [15, 23, 42], lineColor: [30, 41, 59], lineWidth: 0.2 },
     headStyles: { fillColor: [241, 245, 249], textColor: [15, 23, 42], fontStyle: 'bold', halign: 'center' },
     columnStyles: { 0: { halign: 'center', cellWidth: 8 }, 3: { halign: 'center', cellWidth: 13 }, 4: { halign: 'center', cellWidth: 22 } },
   });
 
-  y = getLastTableY(doc, y + 20) + 6;
+  y = getLastTableY(doc, y + 20) + 5;
 
   // Ringkasan Penilaian
   autoTable(doc, {
     startY: y,
-    margin: { top: MARGIN_TOP_MM, bottom: MARGIN_BOTTOM_MM, left: MARGIN_LEFT_MM, right: MARGIN_RIGHT_MM },
+    margin: { top: m.marginTop, bottom: m.marginBottom, left: m.marginLeft, right: m.marginRight },
     body: [
       [
         `Total Laporan: ${data.ratingSummary.totalReports}  ·  Sudah Dinilai: ${data.ratingSummary.ratedCount}  ·  Belum Dinilai: ${data.ratingSummary.unratedCount}  ·  Rata-rata: ${
@@ -1049,18 +1304,18 @@ export async function exportMonthlyEvaluationPdf(
         }\n${data.ratingSummary.formulaExplanation}`,
       ],
     ],
-    styles: { fontSize: 7.5, cellPadding: 2.3, textColor: [15, 23, 42], lineColor: [51, 65, 85], lineWidth: 0.2, fillColor: [248, 250, 252] },
+    styles: { font: m.pdfFont, fontSize: tblFont, cellPadding: 2.1, textColor: [15, 23, 42], lineColor: [51, 65, 85], lineWidth: 0.2, fillColor: [248, 250, 252] },
   });
 
-  y = getLastTableY(doc, y + 18) + 6;
+  y = getLastTableY(doc, y + 18) + 5;
 
   // Bagian C
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9.5);
-  doc.text('Bagian C. Rekapitulasi Kehadiran Bulanan', MARGIN_LEFT_MM, y);
+  doc.setFont(m.pdfFont, 'bold');
+  doc.setFontSize(m.ps.bodyFontSize + 0.5);
+  doc.text('Bagian C. Rekapitulasi Kehadiran Bulanan', m.marginLeft, y);
   autoTable(doc, {
-    startY: y + 2.5,
-    margin: { top: MARGIN_TOP_MM, bottom: MARGIN_BOTTOM_MM, left: MARGIN_LEFT_MM, right: MARGIN_RIGHT_MM },
+    startY: y + 2.2,
+    margin: { top: m.marginTop, bottom: m.marginBottom, left: m.marginLeft, right: m.marginRight },
     head: [['Hari Kerja', 'Hadir (Presensi)', 'Izin / Cuti', 'Tanpa Alasan', 'Persentase Kehadiran']],
     body: [
       [
@@ -1071,25 +1326,26 @@ export async function exportMonthlyEvaluationPdf(
         data.sectionC.percentageDisplay,
       ],
     ],
-    styles: { fontSize: 8.5, cellPadding: 2.5, halign: 'center', textColor: [15, 23, 42], lineColor: [30, 41, 59], lineWidth: 0.2 },
+    styles: { font: m.pdfFont, fontSize: Math.max(7, m.ps.bodyFontSize - 0.5), cellPadding: 2.3, halign: 'center', textColor: [15, 23, 42], lineColor: [30, 41, 59], lineWidth: 0.2 },
     headStyles: { fillColor: [241, 245, 249], textColor: [15, 23, 42], fontStyle: 'bold' },
   });
 
-  y = getLastTableY(doc, y + 18) + 4;
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7.5);
+  y = getLastTableY(doc, y + 18) + 3.8;
+  doc.setFont(m.pdfFont, 'normal');
+  doc.setFontSize(Math.max(6.5, tblFont));
   doc.setTextColor(71, 85, 105);
-  const splitFormula = doc.splitTextToSize(data.sectionC.formulaExplanation, CONTENT_W_MM);
-  doc.text(splitFormula, MARGIN_LEFT_MM, y);
+  const splitFormula = doc.splitTextToSize(data.sectionC.formulaExplanation, m.contentW);
+  doc.text(splitFormula, m.marginLeft, y);
   doc.setTextColor(15, 23, 42);
 
   drawPdfSignatures(
     doc,
-    y + splitFormula.length * 3.5 + 12,
-    'Mengetahui / Menilai,',
-    settings?.headTitle || 'KEPALA DESA SUPITURANG',
-    settings?.headName || 'NURUL YAKIN PRIBADI',
-    `Supiturang, ${formatIndonesianPeriodClient(data.period)}`,
+    m,
+    y + splitFormula.length * 3.4 + 10,
+    kop.leftLabel,
+    kop.leftTitle,
+    kop.leftName,
+    `${kop.place}, ${formatIndonesianPeriodClient(data.period)}`,
     data.subject.positionLabel,
     data.subject.fullName,
   );
@@ -1098,30 +1354,30 @@ export async function exportMonthlyEvaluationPdf(
   const validPhotos = loadedPhotos.filter((p) => p.img !== null);
   if (validPhotos.length > 0) {
     doc.addPage();
-    let py = drawPdfKopSurat(doc, settings, logo);
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(11);
-    doc.text('LAMPIRAN DOKUMENTASI FOTO KEGIATAN', CONTENT_CENTER_X, py + 2, { align: 'center' });
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(9);
+    let py = drawPdfKopSurat(doc, settings, logo, m);
+    doc.setFont(m.pdfFont, 'bold');
+    doc.setFontSize(Math.max(9.5, m.ps.titleFontSize - 0.5));
+    doc.text('LAMPIRAN DOKUMENTASI FOTO KEGIATAN', m.contentCenterX, py + 2, { align: 'center' });
+    doc.setFont(m.pdfFont, 'normal');
+    doc.setFontSize(Math.max(7.5, m.ps.bodyFontSize));
     doc.text(
       `${data.subject.fullName} (${data.subject.positionLabel}) · Periode ${formatIndonesianPeriodClient(data.period)}`,
-      CONTENT_CENTER_X,
+      m.contentCenterX,
       py + 7,
       { align: 'center' },
     );
-    py += 14;
+    py += 13;
 
-    const colW = 79;
-    const gap = CONTENT_W_MM - colW * 2; // 7mm
+    const gap = 6;
+    const colW = (m.contentW - gap) / 2;
     const cellH = 74;
     validPhotos.forEach((item, idx) => {
       const col = idx % 2;
-      if (col === 0 && py + cellH > F4_HEIGHT_MM - MARGIN_BOTTOM_MM) {
+      if (col === 0 && py + cellH > m.pageH - m.marginBottom) {
         doc.addPage();
-        py = MARGIN_TOP_MM;
+        py = m.marginTop;
       }
-      const x = MARGIN_LEFT_MM + col * (colW + gap);
+      const x = m.marginLeft + col * (colW + gap);
       doc.setDrawColor(100, 116, 139);
       doc.setLineWidth(0.25);
       doc.rect(x, py, colW, cellH);
@@ -1131,14 +1387,14 @@ export async function exportMonthlyEvaluationPdf(
       const iy = py + 2 + (52 - fitted.h) / 2;
       doc.addImage(item.img!.dataUrl, item.img!.format, ix, iy, fitted.w, fitted.h);
 
-      doc.setFont('helvetica', 'bold');
+      doc.setFont(m.pdfFont, 'bold');
       doc.setFontSize(7.5);
       doc.text(
         `Bagian ${item.meta.section} · ${formatIndonesianDateClient(item.meta.reportDate)}`,
         x + 3,
         py + 58,
       );
-      doc.setFont('helvetica', 'normal');
+      doc.setFont(m.pdfFont, 'normal');
       const titleLines = doc.splitTextToSize(item.meta.title, colW - 6).slice(0, 2);
       doc.text(titleLines, x + 3, py + 62);
       if (item.meta.locationText) {
@@ -1159,30 +1415,48 @@ export async function exportMonthlyEvaluationPdf(
 export async function exportMonthlyEvaluationWord(
   settings: AppSettings | null,
   data: MonthlyEvaluationData,
+  printSettings?: PrintSettings,
 ) {
-  const logo = await loadLogo(settings);
+  const m = getMetrics(settings, printSettings);
+  const kop = resolveKopContent(settings, m.ps);
+  const logo = await loadLogo(settings, m.ps);
   const loadedPhotos = await Promise.all(
     data.photos.map(async (p) => ({
       meta: p,
       img: await fetchImageAsAsset(`/api/media/${p.photoMediaId}`, true),
     })),
   );
+  const bodyHalf = Math.round(m.ps.bodyFontSize * 2);
+  const titleHalf = Math.round(m.ps.titleFontSize * 2);
+  const tblHalf = Math.max(12, bodyHalf - 2);
 
-  const children: (Paragraph | Table)[] = [
-    buildDocxKopSurat(settings, logo),
-    new Paragraph({ text: '' }),
+  const children: (Paragraph | Table)[] = [];
+  const kopTable = buildDocxKopSurat(settings, logo, m);
+  if (kopTable) children.push(kopTable, new Paragraph({ text: '' }));
+
+  children.push(
     new Paragraph({
       alignment: AlignmentType.CENTER,
       spacing: { after: 60 },
       children: [
-        new TextRun({ text: 'LEMBAR EVALUASI KINERJA BULANAN PERANGKAT DESA', bold: true, size: 24 }),
+        new TextRun({
+          text: 'LEMBAR EVALUASI KINERJA BULANAN PERANGKAT DESA',
+          font: m.docxFont,
+          bold: true,
+          size: titleHalf,
+        }),
       ],
     }),
     new Paragraph({
       alignment: AlignmentType.CENTER,
-      spacing: { after: 180 },
+      spacing: { after: 160 },
       children: [
-        new TextRun({ text: `Periode: ${formatIndonesianPeriodClient(data.period)}`, size: 19, color: '334155' }),
+        new TextRun({
+          text: `Periode: ${formatIndonesianPeriodClient(data.period)}`,
+          font: m.docxFont,
+          size: bodyHalf,
+          color: '334155',
+        }),
       ],
     }),
     new Table({
@@ -1200,12 +1474,12 @@ export async function exportMonthlyEvaluationWord(
               new TableCell({
                 width: { size: 26, type: WidthType.PERCENTAGE },
                 borders: ALL_NO_BORDERS,
-                children: [new Paragraph({ children: [new TextRun({ text: k, bold: true, size: 19 })] })],
+                children: [new Paragraph({ children: [new TextRun({ text: k, font: m.docxFont, bold: true, size: bodyHalf })] })],
               }),
               new TableCell({
                 width: { size: 74, type: WidthType.PERCENTAGE },
                 borders: ALL_NO_BORDERS,
-                children: [new Paragraph({ children: [new TextRun({ text: `: ${v}`, size: 19 })] })],
+                children: [new Paragraph({ children: [new TextRun({ text: `: ${v}`, font: m.docxFont, size: bodyHalf })] })],
               }),
             ],
           }),
@@ -1213,12 +1487,13 @@ export async function exportMonthlyEvaluationWord(
     }),
     new Paragraph({
       heading: HeadingLevel.HEADING_3,
-      spacing: { before: 220, after: 80 },
+      spacing: { before: 180, after: 70 },
       children: [
         new TextRun({
           text: 'Bagian A. Pelaksanaan Tupoksi Sesuai Jabatan (Perbup Lumajang No. 35 Tahun 2016)',
+          font: m.docxFont,
           bold: true,
-          size: 20,
+          size: bodyHalf + 1,
         }),
       ],
     }),
@@ -1229,26 +1504,26 @@ export async function exportMonthlyEvaluationWord(
         new TableRow({
           tableHeader: true,
           children: [
-            cell('No', { bold: true, shade: true, align: AlignmentType.CENTER, size: 17 }),
-            cell('Tupoksi & Rujukan', { bold: true, shade: true, size: 17 }),
-            cell('Rincian Kegiatan', { bold: true, shade: true, size: 17 }),
-            cell('Jumlah', { bold: true, shade: true, align: AlignmentType.CENTER, size: 17 }),
-            cell('Penilaian', { bold: true, shade: true, align: AlignmentType.CENTER, size: 17 }),
-            cell('Tanggal Sumber', { bold: true, shade: true, size: 17 }),
+            cell('No', { bold: true, shade: true, align: AlignmentType.CENTER, size: tblHalf, font: m.docxFont }),
+            cell('Tupoksi & Rujukan', { bold: true, shade: true, size: tblHalf, font: m.docxFont }),
+            cell('Rincian Kegiatan', { bold: true, shade: true, size: tblHalf, font: m.docxFont }),
+            cell('Jumlah', { bold: true, shade: true, align: AlignmentType.CENTER, size: tblHalf, font: m.docxFont }),
+            cell('Penilaian', { bold: true, shade: true, align: AlignmentType.CENTER, size: tblHalf, font: m.docxFont }),
+            cell('Tanggal Sumber', { bold: true, shade: true, size: tblHalf, font: m.docxFont }),
           ],
         }),
         ...(data.sectionA.length === 0
-          ? [new TableRow({ children: [cell('Belum ada laporan Bagian A pada periode ini.', { colSpan: 6, align: AlignmentType.CENTER, size: 17 })] })]
+          ? [new TableRow({ children: [cell('Belum ada laporan Bagian A pada periode ini.', { colSpan: 6, align: AlignmentType.CENTER, size: tblHalf, font: m.docxFont })] })]
           : data.sectionA.map(
               (r, i) =>
                 new TableRow({
                   children: [
-                    cell(String(i + 1), { align: AlignmentType.CENTER, size: 16 }),
-                    cell(`${r.tupoksiCode ? `${r.tupoksiCode} · ` : ''}${r.tupoksiTitle}${r.legalReference ? ` (${r.legalReference})` : ''}`, { size: 16 }),
-                    cell(r.activityTitle, { size: 16 }),
-                    cell(String(r.totalQuantity), { align: AlignmentType.CENTER, bold: true, size: 16 }),
-                    cell(`${r.averageLabel}${r.averageScore !== null ? ` (${r.averageScore})` : ''}`, { align: AlignmentType.CENTER, size: 16 }),
-                    cell(r.sourceReports.map((s) => `${s.reportDate} (${s.quantity})`).join(', '), { size: 15 }),
+                    cell(String(i + 1), { align: AlignmentType.CENTER, size: tblHalf, font: m.docxFont }),
+                    cell(`${r.tupoksiCode ? `${r.tupoksiCode} · ` : ''}${r.tupoksiTitle}${r.legalReference ? ` (${r.legalReference})` : ''}`, { size: tblHalf, font: m.docxFont }),
+                    cell(r.activityTitle, { size: tblHalf, font: m.docxFont }),
+                    cell(String(r.totalQuantity), { align: AlignmentType.CENTER, bold: true, size: tblHalf, font: m.docxFont }),
+                    cell(`${r.averageLabel}${r.averageScore !== null ? ` (${r.averageScore})` : ''}`, { align: AlignmentType.CENTER, size: tblHalf, font: m.docxFont }),
+                    cell(r.sourceReports.map((s) => `${s.reportDate} (${s.quantity})`).join(', '), { size: Math.max(12, tblHalf - 1), font: m.docxFont }),
                   ],
                 }),
             )),
@@ -1256,8 +1531,8 @@ export async function exportMonthlyEvaluationWord(
     }),
     new Paragraph({
       heading: HeadingLevel.HEADING_3,
-      spacing: { before: 220, after: 80 },
-      children: [new TextRun({ text: 'Bagian B. Tugas Lain yang Diberikan Kepala Desa', bold: true, size: 20 })],
+      spacing: { before: 180, after: 70 },
+      children: [new TextRun({ text: 'Bagian B. Tugas Lain yang Diberikan Kepala Desa', font: m.docxFont, bold: true, size: bodyHalf + 1 })],
     }),
     new Table({
       width: { size: 100, type: WidthType.PERCENTAGE },
@@ -1266,53 +1541,54 @@ export async function exportMonthlyEvaluationWord(
         new TableRow({
           tableHeader: true,
           children: [
-            cell('No', { bold: true, shade: true, align: AlignmentType.CENTER, size: 17 }),
-            cell('Tugas Kepala Desa', { bold: true, shade: true, size: 17 }),
-            cell('Kegiatan Dilakukan', { bold: true, shade: true, size: 17 }),
-            cell('Jumlah', { bold: true, shade: true, align: AlignmentType.CENTER, size: 17 }),
-            cell('Penilaian', { bold: true, shade: true, align: AlignmentType.CENTER, size: 17 }),
-            cell('Tanggal Sumber', { bold: true, shade: true, size: 17 }),
+            cell('No', { bold: true, shade: true, align: AlignmentType.CENTER, size: tblHalf, font: m.docxFont }),
+            cell('Tugas Kepala Desa', { bold: true, shade: true, size: tblHalf, font: m.docxFont }),
+            cell('Kegiatan Dilakukan', { bold: true, shade: true, size: tblHalf, font: m.docxFont }),
+            cell('Jumlah', { bold: true, shade: true, align: AlignmentType.CENTER, size: tblHalf, font: m.docxFont }),
+            cell('Penilaian', { bold: true, shade: true, align: AlignmentType.CENTER, size: tblHalf, font: m.docxFont }),
+            cell('Tanggal Sumber', { bold: true, shade: true, size: tblHalf, font: m.docxFont }),
           ],
         }),
         ...(data.sectionB.length === 0
-          ? [new TableRow({ children: [cell('Belum ada laporan Bagian B pada periode ini.', { colSpan: 6, align: AlignmentType.CENTER, size: 17 })] })]
+          ? [new TableRow({ children: [cell('Belum ada laporan Bagian B pada periode ini.', { colSpan: 6, align: AlignmentType.CENTER, size: tblHalf, font: m.docxFont })] })]
           : data.sectionB.map(
               (r, i) =>
                 new TableRow({
                   children: [
-                    cell(String(i + 1), { align: AlignmentType.CENTER, size: 16 }),
-                    cell(r.tupoksiTitle, { bold: true, size: 16 }),
-                    cell(r.activityTitle, { size: 16 }),
-                    cell(String(r.totalQuantity), { align: AlignmentType.CENTER, bold: true, size: 16 }),
-                    cell(`${r.averageLabel}${r.averageScore !== null ? ` (${r.averageScore})` : ''}`, { align: AlignmentType.CENTER, size: 16 }),
-                    cell(r.sourceReports.map((s) => `${s.reportDate} (${s.quantity})`).join(', '), { size: 15 }),
+                    cell(String(i + 1), { align: AlignmentType.CENTER, size: tblHalf, font: m.docxFont }),
+                    cell(r.tupoksiTitle, { bold: true, size: tblHalf, font: m.docxFont }),
+                    cell(r.activityTitle, { size: tblHalf, font: m.docxFont }),
+                    cell(String(r.totalQuantity), { align: AlignmentType.CENTER, bold: true, size: tblHalf, font: m.docxFont }),
+                    cell(`${r.averageLabel}${r.averageScore !== null ? ` (${r.averageScore})` : ''}`, { align: AlignmentType.CENTER, size: tblHalf, font: m.docxFont }),
+                    cell(r.sourceReports.map((s) => `${s.reportDate} (${s.quantity})`).join(', '), { size: Math.max(12, tblHalf - 1), font: m.docxFont }),
                   ],
                 }),
             )),
       ],
     }),
     new Paragraph({
-      spacing: { before: 160, after: 100 },
+      spacing: { before: 140, after: 90 },
       children: [
-        new TextRun({ text: 'Ringkasan Penilaian: ', bold: true, size: 18 }),
+        new TextRun({ text: 'Ringkasan Penilaian: ', font: m.docxFont, bold: true, size: tblHalf + 1 }),
         new TextRun({
           text: `Total ${data.ratingSummary.totalReports} · Sudah Dinilai ${data.ratingSummary.ratedCount} · Belum Dinilai ${data.ratingSummary.unratedCount} · Rata-rata: ${
             data.ratingSummary.averageScore !== null
               ? `${data.ratingSummary.averageScore} (${data.ratingSummary.averageCategory})`
               : 'Belum dinilai'
           }`,
-          size: 18,
+          font: m.docxFont,
+          size: tblHalf + 1,
         }),
       ],
     }),
     new Paragraph({
-      spacing: { after: 160 },
-      children: [new TextRun({ text: data.ratingSummary.formulaExplanation, size: 15, color: '475569' })],
+      spacing: { after: 140 },
+      children: [new TextRun({ text: data.ratingSummary.formulaExplanation, font: m.docxFont, size: Math.max(12, tblHalf - 1), color: '475569' })],
     }),
     new Paragraph({
       heading: HeadingLevel.HEADING_3,
-      spacing: { before: 120, after: 80 },
-      children: [new TextRun({ text: 'Bagian C. Rekapitulasi Kehadiran Bulanan', bold: true, size: 20 })],
+      spacing: { before: 110, after: 70 },
+      children: [new TextRun({ text: 'Bagian C. Rekapitulasi Kehadiran Bulanan', font: m.docxFont, bold: true, size: bodyHalf + 1 })],
     }),
     new Table({
       width: { size: 100, type: WidthType.PERCENTAGE },
@@ -1321,66 +1597,75 @@ export async function exportMonthlyEvaluationWord(
         new TableRow({
           tableHeader: true,
           children: [
-            cell('Hari Kerja', { bold: true, shade: true, align: AlignmentType.CENTER, size: 18 }),
-            cell('Hadir (Presensi)', { bold: true, shade: true, align: AlignmentType.CENTER, size: 18 }),
-            cell('Izin / Cuti', { bold: true, shade: true, align: AlignmentType.CENTER, size: 18 }),
-            cell('Tanpa Alasan', { bold: true, shade: true, align: AlignmentType.CENTER, size: 18 }),
-            cell('Persentase Kehadiran', { bold: true, shade: true, align: AlignmentType.CENTER, size: 18 }),
+            cell('Hari Kerja', { bold: true, shade: true, align: AlignmentType.CENTER, size: bodyHalf, font: m.docxFont }),
+            cell('Hadir (Presensi)', { bold: true, shade: true, align: AlignmentType.CENTER, size: bodyHalf, font: m.docxFont }),
+            cell('Izin / Cuti', { bold: true, shade: true, align: AlignmentType.CENTER, size: bodyHalf, font: m.docxFont }),
+            cell('Tanpa Alasan', { bold: true, shade: true, align: AlignmentType.CENTER, size: bodyHalf, font: m.docxFont }),
+            cell('Persentase Kehadiran', { bold: true, shade: true, align: AlignmentType.CENTER, size: bodyHalf, font: m.docxFont }),
           ],
         }),
         new TableRow({
           children: [
-            cell(data.sectionC.workingDaysDisplay, { align: AlignmentType.CENTER, size: 18 }),
-            cell(String(data.sectionC.presentCount), { align: AlignmentType.CENTER, bold: true, size: 18 }),
-            cell(data.sectionC.leaveCountDisplay, { align: AlignmentType.CENTER, size: 18 }),
-            cell(data.sectionC.alphaCountDisplay, { align: AlignmentType.CENTER, size: 18 }),
-            cell(data.sectionC.percentageDisplay, { align: AlignmentType.CENTER, bold: true, size: 18 }),
+            cell(data.sectionC.workingDaysDisplay, { align: AlignmentType.CENTER, size: bodyHalf, font: m.docxFont }),
+            cell(String(data.sectionC.presentCount), { align: AlignmentType.CENTER, bold: true, size: bodyHalf, font: m.docxFont }),
+            cell(data.sectionC.leaveCountDisplay, { align: AlignmentType.CENTER, size: bodyHalf, font: m.docxFont }),
+            cell(data.sectionC.alphaCountDisplay, { align: AlignmentType.CENTER, size: bodyHalf, font: m.docxFont }),
+            cell(data.sectionC.percentageDisplay, { align: AlignmentType.CENTER, bold: true, size: bodyHalf, font: m.docxFont }),
           ],
         }),
       ],
     }),
     new Paragraph({
-      spacing: { before: 80, after: 280 },
-      children: [new TextRun({ text: data.sectionC.formulaExplanation, size: 15, color: '475569' })],
+      spacing: { before: 80, after: 240 },
+      children: [new TextRun({ text: data.sectionC.formulaExplanation, font: m.docxFont, size: Math.max(12, tblHalf - 1), color: '475569' })],
     }),
-    buildDocxSignatures(
-      'Mengetahui / Menilai,',
-      settings?.headTitle || 'KEPALA DESA SUPITURANG',
-      settings?.headName || 'NURUL YAKIN PRIBADI',
-      `Supiturang, ${formatIndonesianPeriodClient(data.period)}`,
-      data.subject.positionLabel,
-      data.subject.fullName,
-    ),
-  ];
+  );
 
-  // Lampiran Dokumentasi Foto (section / lembar baru terpisah di Word)
+  const sigTable = buildDocxSignatures(
+    m,
+    kop.leftLabel,
+    kop.leftTitle,
+    kop.leftName,
+    `${kop.place}, ${formatIndonesianPeriodClient(data.period)}`,
+    data.subject.positionLabel,
+    data.subject.fullName,
+  );
+  if (sigTable) children.push(sigTable);
+
+  const docProps = buildDocProperties(m);
   const docSections: {
-    properties: ReturnType<typeof a4DocProperties> & { type?: (typeof SectionType)[keyof typeof SectionType] };
+    properties: ReturnType<typeof buildDocProperties> & {
+      type?: (typeof SectionType)[keyof typeof SectionType];
+    };
     children: (Paragraph | Table)[];
-  }[] = [{ properties: a4DocProperties(), children }];
+  }[] = [{ properties: docProps, children }];
 
   const validPhotos = loadedPhotos.filter((p) => p.img !== null);
   if (validPhotos.length > 0) {
-    const appendixChildren: (Paragraph | Table)[] = [
-      buildDocxKopSurat(settings, logo),
-      new Paragraph({ text: '' }),
+    const appendixChildren: (Paragraph | Table)[] = [];
+    const appendixKop = buildDocxKopSurat(settings, logo, m);
+    if (appendixKop) appendixChildren.push(appendixKop, new Paragraph({ text: '' }));
+    appendixChildren.push(
       new Paragraph({
         alignment: AlignmentType.CENTER,
         spacing: { after: 60 },
-        children: [new TextRun({ text: 'LAMPIRAN DOKUMENTASI FOTO KEGIATAN', bold: true, size: 22 })],
+        children: [
+          new TextRun({ text: 'LAMPIRAN DOKUMENTASI FOTO KEGIATAN', font: m.docxFont, bold: true, size: Math.max(18, titleHalf - 1) }),
+        ],
       }),
       new Paragraph({
         alignment: AlignmentType.CENTER,
-        spacing: { after: 200 },
+        spacing: { after: 180 },
         children: [
           new TextRun({
             text: `${data.subject.fullName} (${data.subject.positionLabel}) · Periode ${formatIndonesianPeriodClient(data.period)}`,
-            size: 18,
+            font: m.docxFont,
+            size: bodyHalf,
             color: '334155',
           }),
         ],
       }),
-    ];
+    );
 
     for (let i = 0; i < validPhotos.length; i += 2) {
       const pair = validPhotos.slice(i, i + 2);
@@ -1402,13 +1687,14 @@ export async function exportMonthlyEvaluationWord(
             children: [
               new TextRun({
                 text: `Bagian ${item.meta.section} · ${formatIndonesianDateClient(item.meta.reportDate)}`,
+                font: m.docxFont,
                 bold: true,
-                size: 16,
+                size: tblHalf,
               }),
             ],
           }),
           new Paragraph({
-            children: [new TextRun({ text: item.meta.title, size: 16 })],
+            children: [new TextRun({ text: item.meta.title, font: m.docxFont, size: tblHalf })],
           }),
         ];
         if (item.meta.locationText) {
@@ -1417,7 +1703,8 @@ export async function exportMonthlyEvaluationWord(
               children: [
                 new TextRun({
                   text: `Lokasi: ${item.meta.locationText}`,
-                  size: 14,
+                  font: m.docxFont,
+                  size: Math.max(12, tblHalf - 2),
                   color: '475569',
                 }),
               ],
@@ -1426,7 +1713,7 @@ export async function exportMonthlyEvaluationWord(
         }
         return new TableCell({
           width: { size: 50, type: WidthType.PERCENTAGE },
-          margins: { top: 100, bottom: 100, left: 100, right: 100 },
+          margins: { top: 95, bottom: 95, left: 95, right: 95 },
           children: captionChildren,
         });
       });
@@ -1451,7 +1738,7 @@ export async function exportMonthlyEvaluationWord(
 
     docSections.push({
       properties: {
-        ...a4DocProperties(),
+        ...docProps,
         type: SectionType.NEXT_PAGE,
       },
       children: appendixChildren,
@@ -1459,7 +1746,6 @@ export async function exportMonthlyEvaluationWord(
   }
 
   const doc = new Document({ sections: docSections });
-
   const blob = await Packer.toBlob(doc);
   const safeName = data.subject.fullName.toLowerCase().replace(/[^a-z0-9]+/g, '-');
   triggerBlobDownload(blob, `evaluasi-bulanan-${safeName}-${data.period}.docx`);

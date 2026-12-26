@@ -28,17 +28,26 @@ import {
   exportSingleReportPdf,
   exportSingleReportWord,
 } from '../lib/documentExport.ts';
+import type { PrintSettings } from '../lib/types.ts';
+import { resolvePrintSettings } from '../lib/printSettings.ts';
 
 const RATING_OPTIONS: RatingCategory[] = ['Sangat Baik', 'Baik', 'Cukup', 'Kurang'];
 
 interface ReportsPageProps {
   user: UserProfile;
   settings: AppSettings | null;
+  onSettingsUpdated?: (s: AppSettings) => void;
   onNotify: (type: 'success' | 'error', text: string) => void;
 }
 
-export function ReportsPage({ user, settings, onNotify }: ReportsPageProps) {
+export function ReportsPage({ user, settings, onSettingsUpdated, onNotify }: ReportsPageProps) {
   const isAdmin = user.role === 'admin';
+  const [draftPrintSettings, setDraftPrintSettings] = useState<PrintSettings>(() =>
+    resolvePrintSettings(settings?.printSettings),
+  );
+  useEffect(() => {
+    setDraftPrintSettings(resolvePrintSettings(settings?.printSettings));
+  }, [settings?.printSettings]);
   const [tupoksiList, setTupoksiList] = useState<TupoksiItem[]>([]);
   const [userPosition, setUserPosition] = useState<JobPosition | null>(null);
   const [hasMappedCatalog, setHasMappedCatalog] = useState(true);
@@ -250,12 +259,27 @@ export function ReportsPage({ user, settings, onNotify }: ReportsPageProps) {
         <PrintExportToolbar
           backLabel="Kembali ke Daftar Laporan"
           onBack={() => setPrintReport(null)}
-          onExportPdf={() => exportSingleReportPdf(settings, printReport)}
-          onExportWord={() => exportSingleReportWord(settings, printReport)}
+          onExportPdf={() => exportSingleReportPdf(settings, printReport, draftPrintSettings)}
+          onExportWord={() => exportSingleReportWord(settings, printReport, draftPrintSettings)}
           onNotify={onNotify}
+          settings={settings}
+          printSettings={draftPrintSettings}
+          onPrintSettingsChange={setDraftPrintSettings}
+          canSavePrintSettings={isAdmin}
+          onSavePrintSettings={async (next) => {
+            const res = await apiRequest<{ settings: AppSettings }>('/api/admin/print-settings', {
+              method: 'PUT',
+              body: JSON.stringify(next),
+            });
+            onSettingsUpdated?.(res.settings);
+          }}
         />
         <div className="rounded-xl border border-slate-200 bg-white overflow-hidden print:border-0 print:rounded-none print:overflow-visible">
-          <SingleReportPrint settings={settings} report={printReport} />
+          <SingleReportPrint
+            settings={settings}
+            report={printReport}
+            printSettings={draftPrintSettings}
+          />
         </div>
       </div>
     );

@@ -18,10 +18,14 @@ import type {
   TupoksiItem,
   UserProfile,
 } from '../lib/types.ts';
+import type { PrintSettings } from '../lib/types.ts';
+import { resolvePrintSettings } from '../lib/printSettings.ts';
 import { AuthImage } from './AuthImage.tsx';
 import { ConfirmModal } from './ConfirmModal.tsx';
+import { KopSurat } from './PrintLayouts.tsx';
+import { PrintSettingsEditor } from './PrintSettingsEditor.tsx';
 
-type AdminTab = 'users' | 'catalog' | 'identity' | 'audit';
+type AdminTab = 'users' | 'catalog' | 'identity' | 'print' | 'audit';
 
 const IMAGE_SIZES = ['1K', '2K', '4K'] as const;
 const ASPECT_RATIOS = ['1:1', '2:3', '3:2', '3:4', '4:3', '9:16', '16:9', '21:9'] as const;
@@ -98,6 +102,12 @@ export function AdminPage({ settings, onSettingsUpdated, onNotify }: AdminPagePr
   // Audit logs
   const [logs, setLogs] = useState<AuditLogItem[]>([]);
 
+  // Print settings state
+  const [printDraft, setPrintDraft] = useState<PrintSettings>(() =>
+    resolvePrintSettings(settings?.printSettings),
+  );
+  const [savingPrint, setSavingPrint] = useState(false);
+
   useEffect(() => {
     if (!settings) return;
     setSAppTitle(settings.appTitle);
@@ -112,6 +122,7 @@ export function AdminPage({ settings, onSettingsUpdated, onNotify }: AdminPagePr
     setSCheckInEnd(settings.checkInEnd || '08:00');
     setSCheckOutStart(settings.checkOutStart || '14:00');
     setSCheckOutEnd(settings.checkOutEnd || '24:00');
+    setPrintDraft(resolvePrintSettings(settings.printSettings));
   }, [settings]);
 
   const loadUsersAndCatalog = useCallback(async () => {
@@ -454,6 +465,7 @@ export function AdminPage({ settings, onSettingsUpdated, onNotify }: AdminPagePr
             { id: 'users', label: 'Pengguna & Jabatan' },
             { id: 'catalog', label: 'Katalog Tupoksi' },
             { id: 'identity', label: 'Identitas & Studio Aset' },
+            { id: 'print', label: 'Pengaturan Cetak' },
             { id: 'audit', label: 'Audit & Backup' },
           ] as { id: AdminTab; label: string }[]
         ).map((item) => (
@@ -1120,6 +1132,55 @@ export function AdminPage({ settings, onSettingsUpdated, onNotify }: AdminPagePr
                 </div>
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* TAB: PRINT SETTINGS */}
+      {tab === 'print' && (
+        <div className="space-y-4">
+          <PrintSettingsEditor
+            value={printDraft}
+            settings={settings}
+            onChange={setPrintDraft}
+            saving={savingPrint}
+            canSave
+            onSave={async (next) => {
+              setSavingPrint(true);
+              try {
+                const res = await apiRequest<{ settings: AppSettings }>('/api/admin/print-settings', {
+                  method: 'PUT',
+                  body: JSON.stringify(next),
+                });
+                onSettingsUpdated(res.settings);
+                onNotify('success', 'Pengaturan kertas, kop, dan cetak berhasil disimpan.');
+              } catch (err) {
+                onNotify(
+                  'error',
+                  err instanceof Error ? err.message : 'Gagal menyimpan pengaturan cetak.',
+                );
+              } finally {
+                setSavingPrint(false);
+              }
+            }}
+          />
+
+          <div className="rounded-xl border border-slate-200 bg-white p-5">
+            <div className="mb-3 flex items-center justify-between text-xs font-semibold uppercase tracking-wide text-slate-500">
+              <span>Pratinjau Langsung Kop Surat</span>
+              <span className="font-mono font-normal">
+                {printDraft.orientation === 'landscape' ? 'Landscape' : 'Portrait'} ·{' '}
+                {printDraft.logoColorMode === 'grayscale' ? 'Hitam Putih' : 'Berwarna'}
+              </span>
+            </div>
+            <div className="rounded-lg border border-dashed border-slate-300 bg-white p-5 overflow-x-auto">
+              <div className="min-w-[620px]">
+                <KopSurat settings={settings} printSettings={printDraft} />
+                <div className="text-center text-xs text-slate-400 py-3">
+                  (Isi tabel presensi / laporan / evaluasi dan tanda tangan akan mengikuti pengaturan huruf &amp; margin di atas)
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       )}

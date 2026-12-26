@@ -2,6 +2,53 @@ export type UserRole = 'admin' | 'perangkat';
 export type AttendanceStatus = 'H' | 'DL' | 'S' | 'I' | 'A' | 'C';
 export type RatingCategory = 'Sangat Baik' | 'Baik' | 'Cukup' | 'Kurang';
 
+export type PaperPreset = 'F4' | 'A4' | 'Letter' | 'Legal' | 'custom';
+export type PrintOrientation = 'portrait' | 'landscape';
+export type PrintFontFamily = 'sans' | 'serif' | 'modern';
+export type KopBorderStyle = 'double' | 'single' | 'none';
+export type LogoColorMode = 'color' | 'grayscale';
+
+export interface PrintSettings {
+  paperPreset: PaperPreset;
+  paperWidthCm: number;
+  paperHeightCm: number;
+  orientation: PrintOrientation;
+  marginTopCm: number;
+  marginBottomCm: number;
+  marginLeftCm: number;
+  marginRightCm: number;
+
+  showKop: boolean;
+  kopLine1: string;
+  kopLine2: string;
+  kopLine3: string;
+  kopAddress: string;
+  kopEmail: string;
+  kopPostal: string;
+  showLogo: boolean;
+  logoColorMode: LogoColorMode;
+  kopBorderStyle: KopBorderStyle;
+  kopBold: boolean;
+  kopFontSizeLine1: number;
+  kopFontSizeLine2: number;
+  kopFontSizeLine3: number;
+  kopFontSizeAddress: number;
+
+  fontFamily: PrintFontFamily;
+  titleFontSize: number;
+  bodyFontSize: number;
+  signatureFontSize: number;
+
+  showSignatures: boolean;
+  signaturePlace: string;
+  signatureLeftLabel: string;
+  signatureLeftTitle: string;
+  signatureLeftName: string;
+  signatureRightTitleDaily: string;
+  signatureRightNameDaily: string;
+  signatureSpaceMm: number;
+}
+
 export interface AppSettings {
   id: number;
   appTitle: string;
@@ -19,6 +66,7 @@ export interface AppSettings {
   checkInEnd?: string;
   checkOutStart?: string;
   checkOutEnd?: string;
+  printSettings?: PrintSettings;
 }
 
 export interface AttendanceSchedule {

@@ -218,6 +218,47 @@ export const settingsSchema = z
     }
   });
 
+export const printSettingsSchema = z.object({
+  paperPreset: z.enum(['F4', 'A4', 'Letter', 'Legal', 'custom']),
+  paperWidthCm: z.number().finite().min(10).max(50),
+  paperHeightCm: z.number().finite().min(10).max(60),
+  orientation: z.enum(['portrait', 'landscape']),
+  marginTopCm: z.number().finite().min(0.3).max(6),
+  marginBottomCm: z.number().finite().min(0.3).max(6),
+  marginLeftCm: z.number().finite().min(0.3).max(6),
+  marginRightCm: z.number().finite().min(0.3).max(6),
+
+  showKop: z.boolean(),
+  kopLine1: z.string().trim().max(150),
+  kopLine2: z.string().trim().max(150),
+  kopLine3: z.string().trim().max(150),
+  kopAddress: z.string().trim().max(300),
+  kopEmail: z.string().trim().max(150),
+  kopPostal: z.string().trim().max(150),
+  showLogo: z.boolean(),
+  logoColorMode: z.enum(['color', 'grayscale']),
+  kopBorderStyle: z.enum(['double', 'single', 'none']),
+  kopBold: z.boolean(),
+  kopFontSizeLine1: z.number().finite().min(8).max(28),
+  kopFontSizeLine2: z.number().finite().min(9).max(32),
+  kopFontSizeLine3: z.number().finite().min(10).max(36),
+  kopFontSizeAddress: z.number().finite().min(6).max(16),
+
+  fontFamily: z.enum(['sans', 'serif', 'modern']),
+  titleFontSize: z.number().finite().min(8).max(22),
+  bodyFontSize: z.number().finite().min(6.5).max(16),
+  signatureFontSize: z.number().finite().min(7).max(16),
+
+  showSignatures: z.boolean(),
+  signaturePlace: z.string().trim().max(120),
+  signatureLeftLabel: z.string().trim().max(100),
+  signatureLeftTitle: z.string().trim().max(150),
+  signatureLeftName: z.string().trim().max(150),
+  signatureRightTitleDaily: z.string().trim().max(150),
+  signatureRightNameDaily: z.string().trim().max(150),
+  signatureSpaceMm: z.number().finite().min(6).max(40),
+});
+
 export const generateAssetSchema = z.object({
   prompt: z.string().trim().min(5, 'Deskripsi gambar minimal 5 karakter').max(1500),
   imageSize: z.enum(['1K', '2K', '4K']).default('1K'),

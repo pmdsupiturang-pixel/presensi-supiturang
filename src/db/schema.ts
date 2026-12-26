@@ -170,6 +170,7 @@ export const appSettings = pgTable('app_settings', {
   checkInEnd: text('check_in_end').notNull().default('08:00'),
   checkOutStart: text('check_out_start').notNull().default('14:00'),
   checkOutEnd: text('check_out_end').notNull().default('24:00'),
+  printSettingsJson: text('print_settings_json'),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
 

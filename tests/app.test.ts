@@ -16,7 +16,12 @@ import {
   getJakartaHolidayInfo,
   getJakartaPeriod,
 } from '../src/server/time.ts';
-import { settingsSchema } from '../src/server/validators.ts';
+import { printSettingsSchema, settingsSchema } from '../src/server/validators.ts';
+import {
+  DEFAULT_PRINT_SETTINGS,
+  parsePrintSettingsJson,
+  resolvePaperSizeMm,
+} from '../src/lib/printSettings.ts';
 import { SEED_PERANGKAT, SEED_POSITIONS, SEED_TUPOKSI } from '../src/db/seedData.ts';
 
 test('hashPassword & verifyPassword menggunakan scrypt dengan salt acak', () => {
@@ -315,3 +320,40 @@ test('settingsSchema menerima 24:00 dan menolak rentang jam tidak valid', () => 
     false,
   );
 });
+
+test('printSettings default F4 1/1/2/1 cm, logo berwarna, landscape & custom', () => {
+  const def = parsePrintSettingsJson(null);
+  assert.equal(def.paperPreset, 'F4');
+  assert.equal(def.marginTopCm, 1);
+  assert.equal(def.marginBottomCm, 1);
+  assert.equal(def.marginLeftCm, 2);
+  assert.equal(def.marginRightCm, 1);
+  assert.equal(def.logoColorMode, 'color');
+
+  const f4Land = resolvePaperSizeMm({ ...def, orientation: 'landscape' });
+  assert.equal(f4Land.widthMm, 330);
+  assert.equal(f4Land.heightMm, 210);
+
+  const custom = resolvePaperSizeMm({
+    ...def,
+    paperPreset: 'custom',
+    paperWidthCm: 18,
+    paperHeightCm: 25,
+    orientation: 'portrait',
+  });
+  assert.equal(custom.widthMm, 180);
+  assert.equal(custom.heightMm, 250);
+});
+
+test('printSettingsSchema memvalidasi batas margin dan ukuran kertas', () => {
+  assert.equal(printSettingsSchema.safeParse(DEFAULT_PRINT_SETTINGS).success, true);
+  assert.equal(
+    printSettingsSchema.safeParse({ ...DEFAULT_PRINT_SETTINGS, marginLeftCm: 12 }).success,
+    false,
+  );
+  assert.equal(
+    printSettingsSchema.safeParse({ ...DEFAULT_PRINT_SETTINGS, paperWidthCm: 3 }).success,
+    false,
+  );
+});
+
