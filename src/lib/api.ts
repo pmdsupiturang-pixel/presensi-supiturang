@@ -215,3 +215,95 @@ export function formatAttendanceStatusDisplay(
   return 'Belum mengisi';
 }
 
+export const DEFAULT_ATTENDANCE_SCHEDULE_CLIENT = {
+  checkInStart: '06:00',
+  checkInEnd: '08:00',
+  checkOutStart: '14:00',
+  checkOutEnd: '24:00',
+};
+
+function parseHmClient(value: string, allow24 = false): number | null {
+  const m = /^(\d{2}):(\d{2})$/.exec(value.trim());
+  if (!m) return null;
+  const h = Number(m[1]);
+  const min = Number(m[2]);
+  if (allow24 && h === 24 && min === 0) return 1440;
+  if (h < 0 || h > 23 || min < 0 || min > 59) return null;
+  return h * 60 + min;
+}
+
+export function normalizeScheduleClient(partial?: {
+  checkInStart?: string | null;
+  checkInEnd?: string | null;
+  checkOutStart?: string | null;
+  checkOutEnd?: string | null;
+} | null) {
+  const s = { ...DEFAULT_ATTENDANCE_SCHEDULE_CLIENT };
+  if (partial?.checkInStart && parseHmClient(partial.checkInStart) !== null) {
+    s.checkInStart = partial.checkInStart.trim();
+  }
+  if (partial?.checkInEnd && parseHmClient(partial.checkInEnd) !== null) {
+    s.checkInEnd = partial.checkInEnd.trim();
+  }
+  if (partial?.checkOutStart && parseHmClient(partial.checkOutStart) !== null) {
+    s.checkOutStart = partial.checkOutStart.trim();
+  }
+  if (partial?.checkOutEnd && parseHmClient(partial.checkOutEnd, true) !== null) {
+    s.checkOutEnd = partial.checkOutEnd.trim();
+  }
+  return s;
+}
+
+export function checkAttendanceTimeWindowClient(
+  now: Date,
+  action: 'check_in' | 'check_out',
+  scheduleInput?: {
+    checkInStart?: string | null;
+    checkInEnd?: string | null;
+    checkOutStart?: string | null;
+    checkOutEnd?: string | null;
+  } | null,
+): {
+  ok: boolean;
+  status: 'before' | 'open' | 'after';
+  windowLabel: string;
+  reason?: string;
+} {
+  const schedule = normalizeScheduleClient(scheduleInput);
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Jakarta',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(now);
+  const rawH = Number(parts.find((p) => p.type === 'hour')?.value ?? '0');
+  const h = rawH % 24;
+  const min = Number(parts.find((p) => p.type === 'minute')?.value ?? '0');
+  const currentMinutes = h * 60 + min;
+  const currentStr = `${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}`;
+
+  const startStr = action === 'check_in' ? schedule.checkInStart : schedule.checkOutStart;
+  const endStr = action === 'check_in' ? schedule.checkInEnd : schedule.checkOutEnd;
+  const startMin = parseHmClient(startStr) ?? (action === 'check_in' ? 360 : 840);
+  const endMin = parseHmClient(endStr, action === 'check_out') ?? (action === 'check_in' ? 480 : 1440);
+  const windowLabel = `${startStr} s/d ${endStr} WIB`;
+  const actionLabel = action === 'check_in' ? 'masuk' : 'pulang';
+
+  if (currentMinutes < startMin) {
+    return {
+      ok: false,
+      status: 'before',
+      windowLabel,
+      reason: `Presensi ${actionLabel} belum dibuka. Jam ${actionLabel} berlaku pukul ${windowLabel} (saat ini ${currentStr} WIB).`,
+    };
+  }
+  if (currentMinutes > endMin) {
+    return {
+      ok: false,
+      status: 'after',
+      windowLabel,
+      reason: `Waktu presensi ${actionLabel} telah berakhir. Jam ${actionLabel} berlaku pukul ${windowLabel} (saat ini ${currentStr} WIB).`,
+    };
+  }
+  return { ok: true, status: 'open', windowLabel };
+}

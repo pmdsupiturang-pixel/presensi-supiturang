@@ -99,3 +99,112 @@ export function getJakartaHolidayInfo(ymd: string): {
   };
 }
 
+export interface AttendanceSchedule {
+  checkInStart: string;
+  checkInEnd: string;
+  checkOutStart: string;
+  checkOutEnd: string;
+}
+
+export const DEFAULT_ATTENDANCE_SCHEDULE: AttendanceSchedule = {
+  checkInStart: '06:00',
+  checkInEnd: '08:00',
+  checkOutStart: '14:00',
+  checkOutEnd: '24:00',
+};
+
+/** Parse HH:mm into minutes from midnight (0..1440 when allow24 is true) */
+export function parseTimeToMinutes(value: string, allow24 = false): number | null {
+  const m = /^(\d{2}):(\d{2})$/.exec(value.trim());
+  if (!m) return null;
+  const h = Number(m[1]);
+  const min = Number(m[2]);
+  if (allow24 && h === 24 && min === 0) return 1440;
+  if (h < 0 || h > 23 || min < 0 || min > 59) return null;
+  return h * 60 + min;
+}
+
+/** Returns current minutes since midnight (0..1439) in Asia/Jakarta timezone */
+export function getJakartaMinutesOfDay(date: Date = new Date()): number {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: APP_TIMEZONE,
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(date);
+  const rawH = Number(parts.find((p) => p.type === 'hour')?.value ?? '0');
+  const h = rawH % 24;
+  const min = Number(parts.find((p) => p.type === 'minute')?.value ?? '0');
+  return h * 60 + min;
+}
+
+export function normalizeSchedule(
+  partial?: Partial<AttendanceSchedule> | null,
+): AttendanceSchedule {
+  const s = { ...DEFAULT_ATTENDANCE_SCHEDULE };
+  if (partial?.checkInStart && parseTimeToMinutes(partial.checkInStart) !== null) {
+    s.checkInStart = partial.checkInStart.trim();
+  }
+  if (partial?.checkInEnd && parseTimeToMinutes(partial.checkInEnd) !== null) {
+    s.checkInEnd = partial.checkInEnd.trim();
+  }
+  if (partial?.checkOutStart && parseTimeToMinutes(partial.checkOutStart) !== null) {
+    s.checkOutStart = partial.checkOutStart.trim();
+  }
+  if (partial?.checkOutEnd && parseTimeToMinutes(partial.checkOutEnd, true) !== null) {
+    s.checkOutEnd = partial.checkOutEnd.trim();
+  }
+  return s;
+}
+
+export function checkAttendanceTimeWindow(
+  now: Date,
+  action: 'check_in' | 'check_out',
+  scheduleInput?: Partial<AttendanceSchedule> | null,
+): {
+  ok: boolean;
+  status: 'before' | 'open' | 'after';
+  windowLabel: string;
+  currentTime: string;
+  reason?: string;
+} {
+  const schedule = normalizeSchedule(scheduleInput);
+  const currentMinutes = getJakartaMinutesOfDay(now);
+  const currentTime = formatJakartaTime(now);
+
+  const startStr = action === 'check_in' ? schedule.checkInStart : schedule.checkOutStart;
+  const endStr = action === 'check_in' ? schedule.checkInEnd : schedule.checkOutEnd;
+  const startMin = parseTimeToMinutes(startStr) ?? (action === 'check_in' ? 360 : 840);
+  const endMin = parseTimeToMinutes(endStr, action === 'check_out') ?? (action === 'check_in' ? 480 : 1440);
+  const windowLabel = `${startStr} s/d ${endStr} WIB`;
+  const actionLabel = action === 'check_in' ? 'masuk' : 'pulang';
+
+  if (currentMinutes < startMin) {
+    return {
+      ok: false,
+      status: 'before',
+      windowLabel,
+      currentTime,
+      reason: `Presensi ${actionLabel} belum dibuka. Jam ${actionLabel} berlaku pukul ${windowLabel} (saat ini ${currentTime} WIB).`,
+    };
+  }
+
+  // For end='24:00' (1440), every minute up to 23:59:59 (1439) is open.
+  // For other end times (e.g. '08:00'), allow the whole minute (e.g. 08:00:00–08:00:59).
+  if (currentMinutes > endMin) {
+    return {
+      ok: false,
+      status: 'after',
+      windowLabel,
+      currentTime,
+      reason: `Waktu presensi ${actionLabel} telah berakhir. Jam ${actionLabel} berlaku pukul ${windowLabel} (saat ini ${currentTime} WIB).`,
+    };
+  }
+
+  return {
+    ok: true,
+    status: 'open',
+    windowLabel,
+    currentTime,
+  };
+}

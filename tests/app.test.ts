@@ -10,11 +10,13 @@ import {
   validateCatalogSelection,
 } from '../src/server/evalMath.ts';
 import {
+  checkAttendanceTimeWindow,
   formatJakartaTime,
   getJakartaDate,
   getJakartaHolidayInfo,
   getJakartaPeriod,
 } from '../src/server/time.ts';
+import { settingsSchema } from '../src/server/validators.ts';
 import { SEED_PERANGKAT, SEED_POSITIONS, SEED_TUPOKSI } from '../src/db/seedData.ts';
 
 test('hashPassword & verifyPassword menggunakan scrypt dengan salt acak', () => {
@@ -235,3 +237,81 @@ test('Rekap kehadiran Bagian C mencatat Dinas Luar (DL) dalam breakdown', () => 
   assert.equal(res.percentage, 95);
 });
 
+test('Validasi jam masuk (06:00-08:00 WIB) dan jam pulang (14:00-24:00 WIB)', () => {
+  // WIB = UTC + 7
+  const wib = (hh: number, mm: number, ss = 0) =>
+    new Date(Date.UTC(2026, 11, 28, hh - 7, mm, ss));
+
+  // Check-in boundaries
+  const inBefore = checkAttendanceTimeWindow(wib(5, 59, 59), 'check_in');
+  assert.equal(inBefore.ok, false);
+  assert.equal(inBefore.status, 'before');
+
+  assert.equal(checkAttendanceTimeWindow(wib(6, 0, 0), 'check_in').ok, true);
+  assert.equal(checkAttendanceTimeWindow(wib(7, 30, 0), 'check_in').ok, true);
+  assert.equal(checkAttendanceTimeWindow(wib(8, 0, 59), 'check_in').ok, true);
+
+  const inAfter = checkAttendanceTimeWindow(wib(8, 1, 0), 'check_in');
+  assert.equal(inAfter.ok, false);
+  assert.equal(inAfter.status, 'after');
+
+  // Check-out boundaries (default 14:00 - 24:00 WIB)
+  const outBefore = checkAttendanceTimeWindow(wib(13, 59, 59), 'check_out');
+  assert.equal(outBefore.ok, false);
+  assert.equal(outBefore.status, 'before');
+
+  assert.equal(checkAttendanceTimeWindow(wib(14, 0, 0), 'check_out').ok, true);
+  assert.equal(checkAttendanceTimeWindow(wib(18, 45, 0), 'check_out').ok, true);
+  assert.equal(checkAttendanceTimeWindow(wib(23, 59, 59), 'check_out').ok, true);
+
+  // Custom check-out max time (e.g. 17:00)
+  const customOut = checkAttendanceTimeWindow(wib(17, 1, 0), 'check_out', {
+    checkOutStart: '14:00',
+    checkOutEnd: '17:00',
+  });
+  assert.equal(customOut.ok, false);
+  assert.equal(customOut.status, 'after');
+});
+
+test('settingsSchema menerima 24:00 dan menolak rentang jam tidak valid', () => {
+  const base = {
+    appTitle: 'Presensi Desa',
+    villageName: 'Desa Supiturang',
+    districtName: 'Kecamatan Pronojiwo',
+    regencyName: 'Kabupaten Lumajang',
+    identityLine: 'KABUPATEN LUMAJANG · PRONOJIWO · SUPITURANG',
+    addressText: 'Jl. Kantor Desa No. 1',
+    headName: 'NURUL YAKIN PRIBADI',
+    headTitle: 'KEPALA DESA SUPITURANG',
+  };
+  assert.equal(
+    settingsSchema.safeParse({
+      ...base,
+      checkInStart: '06:00',
+      checkInEnd: '08:00',
+      checkOutStart: '14:00',
+      checkOutEnd: '24:00',
+    }).success,
+    true,
+  );
+  assert.equal(
+    settingsSchema.safeParse({
+      ...base,
+      checkInStart: '08:00',
+      checkInEnd: '06:00',
+      checkOutStart: '14:00',
+      checkOutEnd: '24:00',
+    }).success,
+    false,
+  );
+  assert.equal(
+    settingsSchema.safeParse({
+      ...base,
+      checkInStart: '06:00',
+      checkInEnd: '15:00',
+      checkOutStart: '14:00',
+      checkOutEnd: '24:00',
+    }).success,
+    false,
+  );
+});

@@ -3,6 +3,7 @@ import { Eye, EyeOff, KeyRound, ShieldCheck } from 'lucide-react';
 import { apiRequest, setSessionToken } from '../lib/api.ts';
 import type { AppSettings, UserProfile } from '../lib/types.ts';
 import { BrandMark } from './BrandMark.tsx';
+import { PWAInstallButton } from './PWAInstallButton.tsx';
 
 interface LoginViewProps {
   settings: AppSettings | null;
@@ -286,6 +287,10 @@ export function LoginView({
               </p>
             </form>
           )}
+
+          <div className="mt-5">
+            <PWAInstallButton variant="full" />
+          </div>
         </div>
       </div>
     </div>

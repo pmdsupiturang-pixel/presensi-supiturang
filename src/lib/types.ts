@@ -15,6 +15,17 @@ export interface AppSettings {
   logoUrl: string | null;
   bannerUrl: string | null;
   timezone: string;
+  checkInStart?: string;
+  checkInEnd?: string;
+  checkOutStart?: string;
+  checkOutEnd?: string;
+}
+
+export interface AttendanceSchedule {
+  checkInStart: string;
+  checkInEnd: string;
+  checkOutStart: string;
+  checkOutEnd: string;
 }
 
 export interface UserProfile {

@@ -166,6 +166,10 @@ export const appSettings = pgTable('app_settings', {
   bannerUrl: text('banner_url'),
   bannerMediaId: text('banner_media_id').references(() => mediaBlobs.id, { onDelete: 'set null' }),
   timezone: text('timezone').notNull().default('Asia/Jakarta'),
+  checkInStart: text('check_in_start').notNull().default('06:00'),
+  checkInEnd: text('check_in_end').notNull().default('08:00'),
+  checkOutStart: text('check_out_start').notNull().default('14:00'),
+  checkOutEnd: text('check_out_end').notNull().default('24:00'),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
 

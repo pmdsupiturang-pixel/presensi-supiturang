@@ -158,18 +158,65 @@ export const activitySchema = z.object({
   sortOrder: z.number().int().min(0).max(999).optional().default(0),
 });
 
-export const settingsSchema = z.object({
-  appTitle: z.string().trim().min(3).max(120),
-  villageName: z.string().trim().min(2).max(100),
-  districtName: z.string().trim().min(2).max(100),
-  regencyName: z.string().trim().min(2).max(100),
-  identityLine: z.string().trim().min(5).max(200),
-  addressText: z.string().trim().max(300),
-  headName: z.string().trim().min(2).max(150),
-  headTitle: z.string().trim().min(2).max(150),
-  logoDataUrl: z.string().nullable().optional(),
-  bannerDataUrl: z.string().nullable().optional(),
-});
+const timeHmSchema = z
+  .string()
+  .trim()
+  .regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/, 'Format jam harus HH:mm (contoh: 06:00).');
+
+const timeHmOr24Schema = z
+  .string()
+  .trim()
+  .regex(/^(?:(?:[01]\d|2[0-3]):[0-5]\d|24:00)$/, 'Format jam harus HH:mm atau 24:00.');
+
+function hmToMin(v: string): number {
+  const [h, m] = v.split(':').map(Number);
+  return h * 60 + m;
+}
+
+export const settingsSchema = z
+  .object({
+    appTitle: z.string().trim().min(3).max(120),
+    villageName: z.string().trim().min(2).max(100),
+    districtName: z.string().trim().min(2).max(100),
+    regencyName: z.string().trim().min(2).max(100),
+    identityLine: z.string().trim().min(5).max(200),
+    addressText: z.string().trim().max(300),
+    headName: z.string().trim().min(2).max(150),
+    headTitle: z.string().trim().min(2).max(150),
+    checkInStart: timeHmSchema.default('06:00'),
+    checkInEnd: timeHmSchema.default('08:00'),
+    checkOutStart: timeHmSchema.default('14:00'),
+    checkOutEnd: timeHmOr24Schema.default('24:00'),
+    logoDataUrl: z.string().nullable().optional(),
+    bannerDataUrl: z.string().nullable().optional(),
+  })
+  .superRefine((val, ctx) => {
+    const inStart = hmToMin(val.checkInStart);
+    const inEnd = hmToMin(val.checkInEnd);
+    const outStart = hmToMin(val.checkOutStart);
+    const outEnd = hmToMin(val.checkOutEnd);
+    if (inStart >= inEnd) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['checkInEnd'],
+        message: 'Batas akhir jam masuk harus lebih besar dari jam mulai masuk.',
+      });
+    }
+    if (outStart >= outEnd) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['checkOutEnd'],
+        message: 'Batas akhir jam pulang harus lebih besar dari jam mulai pulang.',
+      });
+    }
+    if (inEnd > outStart) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['checkOutStart'],
+        message: 'Jam mulai pulang tidak boleh lebih awal dari batas akhir jam masuk.',
+      });
+    }
+  });
 
 export const generateAssetSchema = z.object({
   prompt: z.string().trim().min(5, 'Deskripsi gambar minimal 5 karakter').max(1500),

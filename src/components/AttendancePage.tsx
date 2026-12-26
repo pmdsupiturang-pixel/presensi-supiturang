@@ -10,19 +10,24 @@ import {
   AlertTriangle,
   Briefcase,
   CalendarOff,
+  Clock,
   Upload,
 } from 'lucide-react';
 import {
   apiRequest,
+  checkAttendanceTimeWindowClient,
+  DEFAULT_ATTENDANCE_SCHEDULE_CLIENT,
   formatAttendanceStatusDisplay,
   formatIndonesianDateClient,
   getJakartaHolidayInfoClient,
   getSessionToken,
+  normalizeScheduleClient,
   stampImageFileWithMetadata,
 } from '../lib/api.ts';
 import type {
   AdminAttendanceRow,
   AppSettings,
+  AttendanceSchedule,
   AttendanceStatus,
   PersonalAttendanceRecord,
   UserProfile,
@@ -74,10 +79,19 @@ export function AttendancePage({ user, settings, onNotify }: AttendancePageProps
   // Weekend & Dinas Luar (DL) state
   const [todayIsWeekend, setTodayIsWeekend] = useState(false);
   const [todayHolidayLabel, setTodayHolidayLabel] = useState<string | null>(null);
+  const [schedule, setSchedule] = useState<AttendanceSchedule>(() =>
+    normalizeScheduleClient(settings ?? DEFAULT_ATTENDANCE_SCHEDULE_CLIENT),
+  );
   const [entryMode, setEntryMode] = useState<'kantor' | 'dinas_luar'>('kantor');
   const [dlNotes, setDlNotes] = useState('');
   const [dlPhoto, setDlPhoto] = useState<string | null>(null);
   const [submittingDl, setSubmittingDl] = useState(false);
+
+  useEffect(() => {
+    if (settings) {
+      setSchedule(normalizeScheduleClient(settings));
+    }
+  }, [settings]);
 
   // Admin daily recap state
   const [adminDate, setAdminDate] = useState('');
@@ -132,12 +146,16 @@ export function AttendancePage({ user, settings, onNotify }: AttendancePageProps
         serverNow: string;
         isWeekend?: boolean;
         holidayLabel?: string | null;
+        schedule?: AttendanceSchedule;
         record: PersonalAttendanceRecord | null;
       }>('/api/attendance/today');
       setTodayDate(todayRes.workDate);
       const clientHoliday = getJakartaHolidayInfoClient(todayRes.workDate);
       setTodayIsWeekend(Boolean(todayRes.isWeekend ?? clientHoliday.isWeekend));
       setTodayHolidayLabel(todayRes.holidayLabel ?? clientHoliday.holidayLabel);
+      if (todayRes.schedule) {
+        setSchedule(normalizeScheduleClient(todayRes.schedule));
+      }
       setServerOffsetMs(new Date(todayRes.serverNow).getTime() - Date.now());
       setTodayRecord(todayRes.record);
       const currentPeriod = periodFilter || todayRes.workDate.slice(0, 7);
@@ -485,6 +503,13 @@ export function AttendancePage({ user, settings, onNotify }: AttendancePageProps
   const canCheckOut = Boolean(todayRecord?.checkInAt && !todayRecord?.checkOutAt);
   const nextActionLabel: 'MASUK' | 'PULANG' = canCheckIn ? 'MASUK' : 'PULANG';
 
+  const syncedNow = new Date(Date.now() + serverOffsetMs);
+  const checkInWindow = checkAttendanceTimeWindowClient(syncedNow, 'check_in', schedule);
+  const checkOutWindow = checkAttendanceTimeWindowClient(syncedNow, 'check_out', schedule);
+  const activeWindow = canCheckIn ? checkInWindow : checkOutWindow;
+  const windowLabelForStatus = (w: typeof checkInWindow) =>
+    w.status === 'open' ? 'Dibuka' : w.status === 'before' ? 'Belum Dibuka' : 'Ditutup';
+
   return (
     <div className="space-y-6">
       {/* Header strip */}
@@ -667,6 +692,25 @@ export function AttendancePage({ user, settings, onNotify }: AttendancePageProps
               </div>
             ) : (
               <>
+                {!activeWindow.ok && (
+                  <div className="rounded-lg border border-amber-200 bg-amber-50 p-3.5 text-sm text-amber-950 flex gap-2.5">
+                    <Clock className="h-5 w-5 shrink-0 text-amber-700 mt-0.5" />
+                    <div className="space-y-0.5">
+                      <div className="font-semibold">
+                        {activeWindow.status === 'before'
+                          ? `Presensi ${canCheckIn ? 'Masuk' : 'Pulang'} Belum Dibuka`
+                          : `Waktu Presensi ${canCheckIn ? 'Masuk' : 'Pulang'} Telah Berakhir`}
+                      </div>
+                      <p className="text-xs text-amber-900 leading-relaxed">
+                        {activeWindow.reason}
+                        {canCheckIn
+                          ? ' Gunakan tab Dinas Luar (DL) jika terdapat penugasan resmi di luar jam tersebut.'
+                          : ''}
+                      </p>
+                    </div>
+                  </div>
+                )}
+
                 <div className="relative overflow-hidden rounded-lg border border-slate-200 bg-slate-900 aspect-[4/3] flex items-center justify-center">
                   {capturedPhoto ? (
                     <img
@@ -777,21 +821,29 @@ export function AttendancePage({ user, settings, onNotify }: AttendancePageProps
                   {canCheckIn && (
                     <button
                       type="button"
-                      disabled={submitting || !capturedPhoto}
+                      disabled={submitting || !capturedPhoto || !checkInWindow.ok}
                       onClick={() => submitAttendance('check-in')}
                       className="inline-flex items-center gap-2 rounded-lg bg-[#14532D] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#166534] disabled:opacity-50 whitespace-nowrap"
                     >
-                      {submitting ? 'Menyimpan...' : 'Catat Presensi Masuk'}
+                      {submitting
+                        ? 'Menyimpan...'
+                        : !checkInWindow.ok
+                          ? `Di Luar Jam Masuk (${schedule.checkInStart}–${schedule.checkInEnd})`
+                          : 'Catat Presensi Masuk'}
                     </button>
                   )}
                   {canCheckOut && (
                     <button
                       type="button"
-                      disabled={submitting || !capturedPhoto}
+                      disabled={submitting || !capturedPhoto || !checkOutWindow.ok}
                       onClick={() => submitAttendance('check-out')}
                       className="inline-flex items-center gap-2 rounded-lg bg-[#14532D] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#166534] disabled:opacity-50 whitespace-nowrap"
                     >
-                      {submitting ? 'Menyimpan...' : 'Catat Presensi Pulang'}
+                      {submitting
+                        ? 'Menyimpan...'
+                        : !checkOutWindow.ok
+                          ? `Di Luar Jam Pulang (${schedule.checkOutStart}–${schedule.checkOutEnd})`
+                          : 'Catat Presensi Pulang'}
                     </button>
                   )}
                 </div>
@@ -824,6 +876,36 @@ export function AttendancePage({ user, settings, onNotify }: AttendancePageProps
                 <div className="flex justify-between py-2">
                   <span className="text-slate-600">Jabatan</span>
                   <span className="text-slate-900">{user.positionLabel}</span>
+                </div>
+                <div className="flex justify-between py-2">
+                  <span className="text-slate-600">Jadwal Masuk</span>
+                  <span className="text-right">
+                    <span className="font-mono text-xs font-medium tabular-nums text-slate-900">
+                      {schedule.checkInStart} – {schedule.checkInEnd} WIB
+                    </span>
+                    <span
+                      className={`ml-2 text-xs font-semibold ${
+                        checkInWindow.ok ? 'text-[#14532D]' : 'text-slate-500'
+                      }`}
+                    >
+                      ({todayIsWeekend ? 'Libur' : windowLabelForStatus(checkInWindow)})
+                    </span>
+                  </span>
+                </div>
+                <div className="flex justify-between py-2">
+                  <span className="text-slate-600">Jadwal Pulang</span>
+                  <span className="text-right">
+                    <span className="font-mono text-xs font-medium tabular-nums text-slate-900">
+                      {schedule.checkOutStart} – {schedule.checkOutEnd} WIB
+                    </span>
+                    <span
+                      className={`ml-2 text-xs font-semibold ${
+                        checkOutWindow.ok ? 'text-[#14532D]' : 'text-slate-500'
+                      }`}
+                    >
+                      ({todayIsWeekend ? 'Libur' : windowLabelForStatus(checkOutWindow)})
+                    </span>
+                  </span>
                 </div>
                 <div className="flex justify-between py-2">
                   <span className="text-slate-600">Jam Masuk</span>

@@ -19,6 +19,8 @@ import { EvaluationPage } from './components/EvaluationPage.tsx';
 import { AdminPage } from './components/AdminPage.tsx';
 import { ProfilePage } from './components/ProfilePage.tsx';
 import { Toast, type ToastMessage } from './components/Toast.tsx';
+import { PWAInstallButton } from './components/PWAInstallButton.tsx';
+import { OfflineIndicator } from './components/OfflineIndicator.tsx';
 
 type PageKey = 'attendance' | 'reports' | 'evaluation' | 'admin' | 'profile';
 
@@ -86,6 +88,7 @@ export default function App() {
           onAdminClaimed={() => setNeedsAdminSetup(false)}
           onNotify={notify}
         />
+        <OfflineIndicator />
         <Toast toast={toast} onDismiss={() => setToast(null)} />
       </>
     );
@@ -242,7 +245,8 @@ export default function App() {
             </div>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
+            <PWAInstallButton variant="header" />
             <span className="hidden sm:inline text-xs text-slate-600 whitespace-nowrap">
               {user.fullName}
             </span>
@@ -255,6 +259,8 @@ export default function App() {
             </button>
           </div>
         </header>
+
+        <OfflineIndicator />
 
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-6xl w-full mx-auto">
           {activePage === 'attendance' && (

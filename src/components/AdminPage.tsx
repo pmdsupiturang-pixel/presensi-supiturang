@@ -77,6 +77,10 @@ export function AdminPage({ settings, onSettingsUpdated, onNotify }: AdminPagePr
   const [sAddress, setSAddress] = useState(settings?.addressText || '');
   const [sHeadName, setSHeadName] = useState(settings?.headName || 'NURUL YAKIN PRIBADI');
   const [sHeadTitle, setSHeadTitle] = useState(settings?.headTitle || 'KEPALA DESA SUPITURANG');
+  const [sCheckInStart, setSCheckInStart] = useState(settings?.checkInStart || '06:00');
+  const [sCheckInEnd, setSCheckInEnd] = useState(settings?.checkInEnd || '08:00');
+  const [sCheckOutStart, setSCheckOutStart] = useState(settings?.checkOutStart || '14:00');
+  const [sCheckOutEnd, setSCheckOutEnd] = useState(settings?.checkOutEnd || '24:00');
   const [sLogoDataUrl, setSLogoDataUrl] = useState<string | null>(null);
   const [sBannerDataUrl, setSBannerDataUrl] = useState<string | null>(null);
   const [savingSettings, setSavingSettings] = useState(false);
@@ -104,6 +108,10 @@ export function AdminPage({ settings, onSettingsUpdated, onNotify }: AdminPagePr
     setSAddress(settings.addressText);
     setSHeadName(settings.headName);
     setSHeadTitle(settings.headTitle);
+    setSCheckInStart(settings.checkInStart || '06:00');
+    setSCheckInEnd(settings.checkInEnd || '08:00');
+    setSCheckOutStart(settings.checkOutStart || '14:00');
+    setSCheckOutEnd(settings.checkOutEnd || '24:00');
   }, [settings]);
 
   const loadUsersAndCatalog = useCallback(async () => {
@@ -355,6 +363,10 @@ export function AdminPage({ settings, onSettingsUpdated, onNotify }: AdminPagePr
           addressText: sAddress.trim(),
           headName: sHeadName.trim(),
           headTitle: sHeadTitle.trim(),
+          checkInStart: sCheckInStart.trim(),
+          checkInEnd: sCheckInEnd.trim(),
+          checkOutStart: sCheckOutStart.trim(),
+          checkOutEnd: sCheckOutEnd.trim(),
           logoDataUrl: sLogoDataUrl,
           bannerDataUrl: sBannerDataUrl,
         }),
@@ -831,6 +843,80 @@ export function AdminPage({ settings, onSettingsUpdated, onNotify }: AdminPagePr
                   onChange={(e) => setSHeadTitle(e.target.value)}
                   className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                 />
+              </div>
+            </div>
+
+            <div className="border-t border-slate-100 pt-4 space-y-2.5">
+              <div>
+                <h3 className="text-xs font-bold uppercase tracking-wide text-slate-700">
+                  Jadwal Jam Presensi (WIB)
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Format 24 jam <span className="font-mono">HH:mm</span>. Batas akhir jam pulang dapat diisi{' '}
+                  <span className="font-mono">24:00</span> untuk batas tengah malam (23:59 WIB).
+                </p>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Masuk Mulai
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    required
+                    placeholder="06:00"
+                    pattern="(?:[01]\d|2[0-3]):[0-5]\d"
+                    value={sCheckInStart}
+                    onChange={(e) => setSCheckInStart(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Masuk Selesai
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    required
+                    placeholder="08:00"
+                    pattern="(?:[01]\d|2[0-3]):[0-5]\d"
+                    value={sCheckInEnd}
+                    onChange={(e) => setSCheckInEnd(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Pulang Mulai
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    required
+                    placeholder="14:00"
+                    pattern="(?:[01]\d|2[0-3]):[0-5]\d"
+                    value={sCheckOutStart}
+                    onChange={(e) => setSCheckOutStart(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Pulang Maksimal
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    required
+                    placeholder="24:00"
+                    pattern="(?:(?:[01]\d|2[0-3]):[0-5]\d|24:00)"
+                    value={sCheckOutEnd}
+                    onChange={(e) => setSCheckOutEnd(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono tabular-nums"
+                  />
+                </div>
               </div>
             </div>
 

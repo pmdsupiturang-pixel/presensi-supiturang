@@ -45,11 +45,14 @@ import {
 } from './src/server/evalMath.ts';
 import {
   APP_TIMEZONE,
+  checkAttendanceTimeWindow,
+  DEFAULT_ATTENDANCE_SCHEDULE,
   formatJakartaDateTime,
   formatJakartaTime,
   getJakartaDate,
   getJakartaHolidayInfo,
   getJakartaPeriod,
+  normalizeSchedule,
 } from './src/server/time.ts';
 import {
   activitySchema,
@@ -459,10 +462,26 @@ app.put('/api/me/avatar', requireAuth, requirePasswordChanged, async (req: AuthR
 
 // ======================== ATTENDANCE ========================
 
+async function getAttendanceSchedule() {
+  const [s] = await db
+    .select({
+      checkInStart: appSettings.checkInStart,
+      checkInEnd: appSettings.checkInEnd,
+      checkOutStart: appSettings.checkOutStart,
+      checkOutEnd: appSettings.checkOutEnd,
+    })
+    .from(appSettings)
+    .where(eq(appSettings.id, 1))
+    .limit(1);
+  return normalizeSchedule(s ?? DEFAULT_ATTENDANCE_SCHEDULE);
+}
+
 app.get('/api/attendance/today', requireAuth, requirePasswordChanged, async (req: AuthRequest, res: Response) => {
   try {
     const workDate = getJakartaDate();
+    const now = new Date();
     const holidayInfo = getJakartaHolidayInfo(workDate);
+    const schedule = await getAttendanceSchedule();
     const [record] = await db
       .select()
       .from(attendances)
@@ -471,12 +490,17 @@ app.get('/api/attendance/today', requireAuth, requirePasswordChanged, async (req
 
     res.json({
       workDate,
-      serverNow: new Date().toISOString(),
-      serverDateTimeLabel: formatJakartaDateTime(),
+      serverNow: now.toISOString(),
+      serverDateTimeLabel: formatJakartaDateTime(now),
       timezone: APP_TIMEZONE,
       dayName: holidayInfo.dayName,
       isWeekend: holidayInfo.isWeekend,
       holidayLabel: holidayInfo.holidayLabel,
+      schedule,
+      windows: {
+        checkIn: checkAttendanceTimeWindow(now, 'check_in', schedule),
+        checkOut: checkAttendanceTimeWindow(now, 'check_out', schedule),
+      },
       record: record ?? null,
     });
   } catch (err) {
@@ -606,6 +630,13 @@ app.post('/api/attendance/check-in', requireAuth, requirePasswordChanged, async 
       });
       return;
     }
+    const now = new Date();
+    const schedule = await getAttendanceSchedule();
+    const windowCheck = checkAttendanceTimeWindow(now, 'check_in', schedule);
+    if (!windowCheck.ok) {
+      res.status(400).json({ error: windowCheck.reason });
+      return;
+    }
     const [existing] = await db
       .select()
       .from(attendances)
@@ -618,7 +649,6 @@ app.post('/api/attendance/check-in', requireAuth, requirePasswordChanged, async 
       return;
     }
 
-    const now = new Date();
     const savedPhoto = await saveMediaFromDataUrl(
       parsed.data.photoDataUrl,
       req.user!.id,
@@ -691,6 +721,13 @@ app.post('/api/attendance/check-out', requireAuth, requirePasswordChanged, async
       });
       return;
     }
+    const now = new Date();
+    const schedule = await getAttendanceSchedule();
+    const windowCheck = checkAttendanceTimeWindow(now, 'check_out', schedule);
+    if (!windowCheck.ok) {
+      res.status(400).json({ error: windowCheck.reason });
+      return;
+    }
     const [existing] = await db
       .select()
       .from(attendances)
@@ -703,7 +740,6 @@ app.post('/api/attendance/check-out', requireAuth, requirePasswordChanged, async
       return;
     }
 
-    const now = new Date();
     const savedPhoto = await saveMediaFromDataUrl(
       parsed.data.photoDataUrl,
       req.user!.id,
@@ -1830,6 +1866,10 @@ app.put('/api/admin/settings', requireAuth, requireAdmin, async (req: AuthReques
       addressText: parsed.data.addressText,
       headName: parsed.data.headName,
       headTitle: parsed.data.headTitle,
+      checkInStart: parsed.data.checkInStart,
+      checkInEnd: parsed.data.checkInEnd,
+      checkOutStart: parsed.data.checkOutStart,
+      checkOutEnd: parsed.data.checkOutEnd,
       updatedAt: new Date(),
     };
 
@@ -1865,7 +1905,7 @@ app.put('/api/admin/settings', requireAuth, requireAdmin, async (req: AuthReques
       action: 'UPDATE_SETTINGS',
       targetType: 'app_settings',
       targetId: 1,
-      summary: `Memperbarui identitas aplikasi (${updated.villageName}).`,
+      summary: `Memperbarui identitas & jam presensi (${updated.villageName}: masuk ${updated.checkInStart}-${updated.checkInEnd}, pulang ${updated.checkOutStart}-${updated.checkOutEnd} WIB).`,
     });
 
     res.json({
@@ -2045,8 +2085,12 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(process.cwd(), 'dist');
-    app.use(express.static(distDir));
-    app.get('*', (_req, res) => {
+    app.use(express.static(distDir, { dotfiles: 'allow' }));
+    app.get('*', (req, res) => {
+      if (req.path.startsWith('/api/')) {
+        res.status(404).json({ error: 'Endpoint API tidak ditemukan.' });
+        return;
+      }
       res.sendFile(path.join(distDir, 'index.html'));
     });
   }
