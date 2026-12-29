@@ -257,8 +257,10 @@ test('Validasi jam masuk (06:00-08:00 WIB) dan jam pulang (14:00-24:00 WIB)', ()
   assert.equal(checkAttendanceTimeWindow(wib(8, 0, 59), 'check_in').ok, true);
 
   const inAfter = checkAttendanceTimeWindow(wib(8, 1, 0), 'check_in');
-  assert.equal(inAfter.ok, false);
-  assert.equal(inAfter.status, 'after');
+  assert.equal(inAfter.ok, true);
+  assert.equal(inAfter.status, 'late');
+  assert.equal(inAfter.isLate, true);
+  assert.equal(inAfter.lateMinutes, 1);
 
   // Check-out boundaries (default 14:00 - 24:00 WIB)
   const outBefore = checkAttendanceTimeWindow(wib(13, 59, 59), 'check_out');

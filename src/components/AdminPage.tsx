@@ -864,7 +864,9 @@ export function AdminPage({ settings, onSettingsUpdated, onNotify }: AdminPagePr
                   Jadwal Jam Presensi (WIB)
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Format 24 jam <span className="font-mono">HH:mm</span>. Batas akhir jam pulang dapat diisi{' '}
+                  Format 24 jam <span className="font-mono">HH:mm</span>. Presensi masuk melewati batas{' '}
+                  <strong>Masuk Selesai</strong> tetap dapat dilakukan dengan keterangan otomatis{' '}
+                  <strong>Terlambat</strong>. Batas akhir jam pulang dapat diisi{' '}
                   <span className="font-mono">24:00</span> untuk batas tengah malam (23:59 WIB).
                 </p>
               </div>

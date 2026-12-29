@@ -265,7 +265,9 @@ export function checkAttendanceTimeWindowClient(
   } | null,
 ): {
   ok: boolean;
-  status: 'before' | 'open' | 'after';
+  status: 'before' | 'open' | 'late' | 'after';
+  isLate?: boolean;
+  lateMinutes?: number;
   windowLabel: string;
   reason?: string;
 } {
@@ -293,17 +295,30 @@ export function checkAttendanceTimeWindowClient(
     return {
       ok: false,
       status: 'before',
+      isLate: false,
       windowLabel,
       reason: `Presensi ${actionLabel} belum dibuka. Jam ${actionLabel} berlaku pukul ${windowLabel} (saat ini ${currentStr} WIB).`,
     };
   }
   if (currentMinutes > endMin) {
+    if (action === 'check_in') {
+      const lateMinutes = currentMinutes - endMin;
+      return {
+        ok: true,
+        status: 'late',
+        isLate: true,
+        lateMinutes,
+        windowLabel,
+        reason: `Melewati batas jam masuk (${windowLabel}). Presensi masuk tetap dapat dilakukan dan akan dicatat dengan keterangan Terlambat (${lateMinutes} menit).`,
+      };
+    }
     return {
       ok: false,
       status: 'after',
+      isLate: false,
       windowLabel,
       reason: `Waktu presensi ${actionLabel} telah berakhir. Jam ${actionLabel} berlaku pukul ${windowLabel} (saat ini ${currentStr} WIB).`,
     };
   }
-  return { ok: true, status: 'open', windowLabel };
+  return { ok: true, status: 'open', isLate: false, windowLabel };
 }

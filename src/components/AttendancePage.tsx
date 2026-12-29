@@ -537,7 +537,13 @@ export function AttendancePage({ user, settings, onSettingsUpdated, onNotify }: 
   const checkOutWindow = checkAttendanceTimeWindowClient(syncedNow, 'check_out', schedule);
   const activeWindow = canCheckIn ? checkInWindow : checkOutWindow;
   const windowLabelForStatus = (w: typeof checkInWindow) =>
-    w.status === 'open' ? 'Dibuka' : w.status === 'before' ? 'Belum Dibuka' : 'Ditutup';
+    w.status === 'open'
+      ? 'Dibuka'
+      : w.status === 'late'
+        ? 'Terlambat'
+        : w.status === 'before'
+          ? 'Belum Dibuka'
+          : 'Ditutup';
 
   return (
     <div className="space-y-6">
@@ -721,18 +727,20 @@ export function AttendancePage({ user, settings, onSettingsUpdated, onNotify }: 
               </div>
             ) : (
               <>
-                {!activeWindow.ok && (
+                {(!activeWindow.ok || (canCheckIn && checkInWindow.status === 'late')) && (
                   <div className="rounded-lg border border-amber-200 bg-amber-50 p-3.5 text-sm text-amber-950 flex gap-2.5">
                     <Clock className="h-5 w-5 shrink-0 text-amber-700 mt-0.5" />
                     <div className="space-y-0.5">
                       <div className="font-semibold">
-                        {activeWindow.status === 'before'
-                          ? `Presensi ${canCheckIn ? 'Masuk' : 'Pulang'} Belum Dibuka`
-                          : `Waktu Presensi ${canCheckIn ? 'Masuk' : 'Pulang'} Telah Berakhir`}
+                        {activeWindow.status === 'late'
+                          ? 'Presensi Masuk Melewati Batas Jam (Terlambat)'
+                          : activeWindow.status === 'before'
+                            ? `Presensi ${canCheckIn ? 'Masuk' : 'Pulang'} Belum Dibuka`
+                            : `Waktu Presensi ${canCheckIn ? 'Masuk' : 'Pulang'} Telah Berakhir`}
                       </div>
                       <p className="text-xs text-amber-900 leading-relaxed">
                         {activeWindow.reason}
-                        {canCheckIn
+                        {canCheckIn && activeWindow.status === 'before'
                           ? ' Gunakan tab Dinas Luar (DL) jika terdapat penugasan resmi di luar jam tersebut.'
                           : ''}
                       </p>
@@ -852,13 +860,19 @@ export function AttendancePage({ user, settings, onSettingsUpdated, onNotify }: 
                       type="button"
                       disabled={submitting || !capturedPhoto || !checkInWindow.ok}
                       onClick={() => submitAttendance('check-in')}
-                      className="inline-flex items-center gap-2 rounded-lg bg-[#14532D] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#166534] disabled:opacity-50 whitespace-nowrap"
+                      className={`inline-flex items-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50 whitespace-nowrap ${
+                        checkInWindow.status === 'late'
+                          ? 'bg-amber-700 hover:bg-amber-800'
+                          : 'bg-[#14532D] hover:bg-[#166534]'
+                      }`}
                     >
                       {submitting
                         ? 'Menyimpan...'
                         : !checkInWindow.ok
-                          ? `Di Luar Jam Masuk (${schedule.checkInStart}–${schedule.checkInEnd})`
-                          : 'Catat Presensi Masuk'}
+                          ? `Belum Dibuka (${schedule.checkInStart}–${schedule.checkInEnd})`
+                          : checkInWindow.status === 'late'
+                            ? 'Catat Presensi Masuk (Telat)'
+                            : 'Catat Presensi Masuk'}
                     </button>
                   )}
                   {canCheckOut && (
@@ -914,7 +928,11 @@ export function AttendancePage({ user, settings, onSettingsUpdated, onNotify }: 
                     </span>
                     <span
                       className={`ml-2 text-xs font-semibold ${
-                        checkInWindow.ok ? 'text-[#14532D]' : 'text-slate-500'
+                        checkInWindow.status === 'open'
+                          ? 'text-[#14532D]'
+                          : checkInWindow.status === 'late'
+                            ? 'text-amber-700'
+                            : 'text-slate-500'
                       }`}
                     >
                       ({todayIsWeekend ? 'Libur' : windowLabelForStatus(checkInWindow)})
@@ -971,7 +989,15 @@ export function AttendancePage({ user, settings, onSettingsUpdated, onNotify }: 
                 {todayRecord?.notes && (
                   <div className="py-2">
                     <span className="block text-slate-600 text-xs mb-0.5">Keterangan</span>
-                    <span className="text-slate-800 text-xs">{todayRecord.notes}</span>
+                    <span
+                      className={`text-xs ${
+                        /terlambat|telat/i.test(todayRecord.notes)
+                          ? 'text-amber-800 font-semibold'
+                          : 'text-slate-800'
+                      }`}
+                    >
+                      {todayRecord.notes}
+                    </span>
                   </div>
                 )}
               </div>

@@ -665,6 +665,15 @@ app.post('/api/attendance/check-in', requireAuth, requirePasswordChanged, async 
       return;
     }
 
+    const lateNote = windowCheck.isLate
+      ? windowCheck.lateMinutes && windowCheck.lateMinutes > 0
+        ? `Terlambat (${windowCheck.lateMinutes} menit, batas ${schedule.checkInEnd} WIB)`
+        : 'Terlambat'
+      : null;
+    const mergedNotes = lateNote
+      ? [existing?.notes, lateNote].filter(Boolean).join(' · ')
+      : existing?.notes ?? null;
+
     let result;
     if (existing) {
       [result] = await db
@@ -676,6 +685,7 @@ app.post('/api/attendance/check-in', requireAuth, requirePasswordChanged, async 
           checkInAccuracy: parsed.data.accuracy ?? null,
           checkInMediaId: savedPhoto.id,
           status: 'H',
+          notes: mergedNotes,
           updatedAt: now,
         })
         .where(eq(attendances.id, existing.id))
@@ -692,6 +702,7 @@ app.post('/api/attendance/check-in', requireAuth, requirePasswordChanged, async 
           checkInAccuracy: parsed.data.accuracy ?? null,
           checkInMediaId: savedPhoto.id,
           status: 'H',
+          notes: lateNote,
           updatedAt: now,
         })
         .returning();
@@ -703,7 +714,9 @@ app.post('/api/attendance/check-in', requireAuth, requirePasswordChanged, async 
         checkInTime: formatJakartaTime(result.checkInAt),
         checkOutTime: formatJakartaTime(result.checkOutAt),
       },
-      message: `Presensi masuk berhasil dicatat pada ${formatJakartaTime(now)} WIB.`,
+      message: windowCheck.isLate
+        ? `Presensi masuk berhasil dicatat pada ${formatJakartaTime(now)} WIB dengan keterangan Terlambat.`
+        : `Presensi masuk berhasil dicatat pada ${formatJakartaTime(now)} WIB.`,
     });
   } catch (err) {
     console.error('POST /api/attendance/check-in error:', err);

@@ -163,7 +163,9 @@ export function checkAttendanceTimeWindow(
   scheduleInput?: Partial<AttendanceSchedule> | null,
 ): {
   ok: boolean;
-  status: 'before' | 'open' | 'after';
+  status: 'before' | 'open' | 'late' | 'after';
+  isLate?: boolean;
+  lateMinutes?: number;
   windowLabel: string;
   currentTime: string;
   reason?: string;
@@ -183,6 +185,7 @@ export function checkAttendanceTimeWindow(
     return {
       ok: false,
       status: 'before',
+      isLate: false,
       windowLabel,
       currentTime,
       reason: `Presensi ${actionLabel} belum dibuka. Jam ${actionLabel} berlaku pukul ${windowLabel} (saat ini ${currentTime} WIB).`,
@@ -190,11 +193,24 @@ export function checkAttendanceTimeWindow(
   }
 
   // For end='24:00' (1440), every minute up to 23:59:59 (1439) is open.
-  // For other end times (e.g. '08:00'), allow the whole minute (e.g. 08:00:00–08:00:59).
+  // For check_in after endMin, still allow attendance but mark as late (Terlambat).
   if (currentMinutes > endMin) {
+    if (action === 'check_in') {
+      const lateMinutes = currentMinutes - endMin;
+      return {
+        ok: true,
+        status: 'late',
+        isLate: true,
+        lateMinutes,
+        windowLabel,
+        currentTime,
+        reason: `Melewati batas jam masuk (${windowLabel}). Presensi masuk tetap dapat dilakukan dan akan dicatat dengan keterangan Terlambat (${lateMinutes} menit).`,
+      };
+    }
     return {
       ok: false,
       status: 'after',
+      isLate: false,
       windowLabel,
       currentTime,
       reason: `Waktu presensi ${actionLabel} telah berakhir. Jam ${actionLabel} berlaku pukul ${windowLabel} (saat ini ${currentTime} WIB).`,
@@ -204,6 +220,7 @@ export function checkAttendanceTimeWindow(
   return {
     ok: true,
     status: 'open',
+    isLate: false,
     windowLabel,
     currentTime,
   };
