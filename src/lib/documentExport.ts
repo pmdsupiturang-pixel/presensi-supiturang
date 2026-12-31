@@ -19,10 +19,12 @@ import {
 } from 'docx';
 import {
   formatAttendanceStatusDisplay,
+  formatDailySummaryLine,
   formatIndonesianDateClient,
   formatIndonesianPeriodClient,
   getJakartaHolidayInfoClient,
   getSessionToken,
+  summarizeDailyAttendanceRows,
 } from './api.ts';
 import {
   cmToMm,
@@ -799,19 +801,25 @@ export async function exportDailyAttendancePdf(
   });
 
   const afterTable = getLastTableY(doc, y + 30);
+  const dailySummaryText = `Ringkasan: ${formatDailySummaryLine(summarizeDailyAttendanceRows(rows, date))}`;
+  doc.setFont(m.pdfFont, 'bold');
+  doc.setFontSize(Math.max(6.5, m.ps.bodyFontSize - 1.1));
+  doc.setTextColor(15, 23, 42);
+  doc.text(dailySummaryText, m.marginLeft, afterTable + 4.8);
+  doc.setFont(m.pdfFont, 'normal');
   doc.setFontSize(Math.max(6.5, m.ps.bodyFontSize - 1.3));
   doc.setTextColor(71, 85, 105);
   doc.text(
     'Keterangan Kode Status: H = Hadir · DL = Dinas Luar · S = Sakit · I = Izin · A = Alpha (Tanpa Keterangan) · C = Cuti · Sabtu & Minggu = Hari Libur',
     m.marginLeft,
-    afterTable + 4.8,
+    afterTable + 8.8,
   );
   doc.setTextColor(15, 23, 42);
 
   drawPdfSignatures(
     doc,
     m,
-    afterTable + 14,
+    afterTable + 18,
     kop.leftLabel,
     kop.leftTitle,
     kop.leftName,
@@ -904,7 +912,19 @@ export async function exportDailyAttendanceWord(
       rows: tableRows,
     }),
     new Paragraph({
-      spacing: { before: 120, after: 260 },
+      spacing: { before: 120, after: 40 },
+      children: [
+        new TextRun({
+          text: `Ringkasan: ${formatDailySummaryLine(summarizeDailyAttendanceRows(rows, date))}`,
+          font: m.docxFont,
+          bold: true,
+          size: Math.max(12, bodyHalf - 2),
+          color: '0F172A',
+        }),
+      ],
+    }),
+    new Paragraph({
+      spacing: { before: 40, after: 260 },
       children: [
         new TextRun({
           text: 'Keterangan Kode Status: H = Hadir · DL = Dinas Luar · S = Sakit · I = Izin · A = Alpha (Tanpa Keterangan) · C = Cuti · Sabtu & Minggu = Hari Libur',
@@ -1313,14 +1333,17 @@ export async function exportMonthlyEvaluationPdf(
   doc.setFont(m.pdfFont, 'bold');
   doc.setFontSize(m.ps.bodyFontSize + 0.5);
   doc.text('Bagian C. Rekapitulasi Kehadiran Bulanan', m.marginLeft, y);
+  const pdfDlCount = data.sectionC.recordedBreakdown?.dinasLuar ?? 0;
+  const pdfOfficeHadirCount = Math.max(0, data.sectionC.presentCount - pdfDlCount);
   autoTable(doc, {
     startY: y + 2.2,
     margin: { top: m.marginTop, bottom: m.marginBottom, left: m.marginLeft, right: m.marginRight },
-    head: [['Hari Kerja', 'Hadir (Presensi)', 'Izin / Cuti', 'Tanpa Alasan', 'Persentase Kehadiran']],
+    head: [['Hari Kerja', 'Hadir (Kantor)', 'Dinas Luar (DL)', 'Izin / Cuti', 'Tanpa Alasan', 'Persentase Kehadiran']],
     body: [
       [
         data.sectionC.workingDaysDisplay,
-        String(data.sectionC.presentCount),
+        String(pdfOfficeHadirCount),
+        String(pdfDlCount),
         data.sectionC.leaveCountDisplay,
         data.sectionC.alphaCountDisplay,
         data.sectionC.percentageDisplay,
@@ -1598,7 +1621,8 @@ export async function exportMonthlyEvaluationWord(
           tableHeader: true,
           children: [
             cell('Hari Kerja', { bold: true, shade: true, align: AlignmentType.CENTER, size: bodyHalf, font: m.docxFont }),
-            cell('Hadir (Presensi)', { bold: true, shade: true, align: AlignmentType.CENTER, size: bodyHalf, font: m.docxFont }),
+            cell('Hadir (Kantor)', { bold: true, shade: true, align: AlignmentType.CENTER, size: bodyHalf, font: m.docxFont }),
+            cell('Dinas Luar (DL)', { bold: true, shade: true, align: AlignmentType.CENTER, size: bodyHalf, font: m.docxFont }),
             cell('Izin / Cuti', { bold: true, shade: true, align: AlignmentType.CENTER, size: bodyHalf, font: m.docxFont }),
             cell('Tanpa Alasan', { bold: true, shade: true, align: AlignmentType.CENTER, size: bodyHalf, font: m.docxFont }),
             cell('Persentase Kehadiran', { bold: true, shade: true, align: AlignmentType.CENTER, size: bodyHalf, font: m.docxFont }),
@@ -1607,7 +1631,8 @@ export async function exportMonthlyEvaluationWord(
         new TableRow({
           children: [
             cell(data.sectionC.workingDaysDisplay, { align: AlignmentType.CENTER, size: bodyHalf, font: m.docxFont }),
-            cell(String(data.sectionC.presentCount), { align: AlignmentType.CENTER, bold: true, size: bodyHalf, font: m.docxFont }),
+            cell(String(Math.max(0, data.sectionC.presentCount - (data.sectionC.recordedBreakdown?.dinasLuar ?? 0))), { align: AlignmentType.CENTER, bold: true, size: bodyHalf, font: m.docxFont }),
+            cell(String(data.sectionC.recordedBreakdown?.dinasLuar ?? 0), { align: AlignmentType.CENTER, bold: true, size: bodyHalf, font: m.docxFont }),
             cell(data.sectionC.leaveCountDisplay, { align: AlignmentType.CENTER, size: bodyHalf, font: m.docxFont }),
             cell(data.sectionC.alphaCountDisplay, { align: AlignmentType.CENTER, size: bodyHalf, font: m.docxFont }),
             cell(data.sectionC.percentageDisplay, { align: AlignmentType.CENTER, bold: true, size: bodyHalf, font: m.docxFont }),

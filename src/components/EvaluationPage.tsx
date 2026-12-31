@@ -412,40 +412,63 @@ export function EvaluationPage({ user, settings, onSettingsUpdated, onNotify }: 
               )}
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-4 text-sm">
-              <div>
-                <div className="text-xs text-slate-500">Hari Kerja</div>
-                <div className="mt-0.5 font-mono text-lg font-bold tabular-nums text-slate-900">
-                  {data.sectionC.workingDaysDisplay}
-                </div>
-              </div>
-              <div>
-                <div className="text-xs text-slate-500">Hadir (Presensi)</div>
-                <div className="mt-0.5 font-mono text-lg font-bold tabular-nums text-emerald-800">
-                  {data.sectionC.presentCount}
-                </div>
-              </div>
-              <div>
-                <div className="text-xs text-slate-500">Izin / Cuti</div>
-                <div className="mt-0.5 font-mono text-lg font-bold tabular-nums text-slate-900">
-                  {data.sectionC.leaveCountDisplay}
-                </div>
-              </div>
-              <div>
-                <div className="text-xs text-slate-500">Tanpa Alasan</div>
-                <div className="mt-0.5 font-mono text-lg font-bold tabular-nums text-slate-900">
-                  {data.sectionC.alphaCountDisplay}
-                </div>
-              </div>
-              <div>
-                <div className="text-xs text-slate-500">Persentase Kehadiran</div>
-                <div className="mt-0.5 font-display text-base font-bold tabular-nums text-[#14532D]">
-                  {data.sectionC.percentageDisplay}
-                </div>
-              </div>
-            </div>
+            {(() => {
+              const dlCount = data.sectionC.recordedBreakdown?.dinasLuar ?? 0;
+              const officeHadirCount = Math.max(0, data.sectionC.presentCount - dlCount);
+              return (
+                <>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4 text-sm">
+                    <div>
+                      <div className="text-xs text-slate-500">Hari Kerja</div>
+                      <div className="mt-0.5 font-mono text-lg font-bold tabular-nums text-slate-900">
+                        {data.sectionC.workingDaysDisplay}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-xs text-slate-500">Hadir (Kantor)</div>
+                      <div className="mt-0.5 font-mono text-lg font-bold tabular-nums text-emerald-800">
+                        {officeHadirCount}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-xs text-slate-500">Dinas Luar (DL)</div>
+                      <div className="mt-0.5 font-mono text-lg font-bold tabular-nums text-sky-800">
+                        {dlCount}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-xs text-slate-500">Izin / Cuti</div>
+                      <div className="mt-0.5 font-mono text-lg font-bold tabular-nums text-slate-900">
+                        {data.sectionC.leaveCountDisplay}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-xs text-slate-500">Tanpa Alasan</div>
+                      <div className="mt-0.5 font-mono text-lg font-bold tabular-nums text-slate-900">
+                        {data.sectionC.alphaCountDisplay}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-xs text-slate-500">Persentase Kehadiran</div>
+                      <div className="mt-0.5 font-display text-base font-bold tabular-nums text-[#14532D]">
+                        {data.sectionC.percentageDisplay}
+                      </div>
+                    </div>
+                  </div>
+                  <p className="text-xs text-slate-600 border-t border-slate-100 pt-3">
+                    Rincian catatan presensi: <strong>Hadir {officeHadirCount}</strong> ·{' '}
+                    <strong className="text-sky-800">Dinas Luar (DL) {dlCount}</strong> (Total
+                    Hadir &amp; DL: <strong>{data.sectionC.presentCount}</strong>) · Sakit{' '}
+                    {data.sectionC.recordedBreakdown.sakit} · Izin{' '}
+                    {data.sectionC.recordedBreakdown.izin} · Cuti{' '}
+                    {data.sectionC.recordedBreakdown.cuti} · Alpha{' '}
+                    {data.sectionC.recordedBreakdown.alpha}
+                  </p>
+                </>
+              );
+            })()}
 
-            <p className="text-xs text-slate-600 leading-relaxed border-t border-slate-100 pt-3">
+            <p className="text-xs text-slate-500 leading-relaxed">
               {data.sectionC.formulaExplanation}
             </p>
             {data.metaNotes && (

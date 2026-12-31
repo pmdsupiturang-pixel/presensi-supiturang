@@ -215,6 +215,68 @@ export function formatAttendanceStatusDisplay(
   return 'Belum mengisi';
 }
 
+export interface DailyAttendanceSummaryCounts {
+  total: number;
+  hadir: number;
+  dinasLuar: number;
+  sakit: number;
+  izin: number;
+  cuti: number;
+  alpha: number;
+  belum: number;
+  libur: number;
+}
+
+export function summarizeDailyAttendanceRows(
+  rows: ReadonlyArray<{
+    status: string | null | undefined;
+    checkInAt?: string | Date | null;
+    workDate?: string;
+  }>,
+  fallbackDate?: string,
+): DailyAttendanceSummaryCounts {
+  const counts: DailyAttendanceSummaryCounts = {
+    total: rows.length,
+    hadir: 0,
+    dinasLuar: 0,
+    sakit: 0,
+    izin: 0,
+    cuti: 0,
+    alpha: 0,
+    belum: 0,
+    libur: 0,
+  };
+  for (const r of rows) {
+    if (r.status === 'DL') counts.dinasLuar += 1;
+    else if (r.status === 'H' || (!r.status && r.checkInAt)) counts.hadir += 1;
+    else if (r.status === 'S') counts.sakit += 1;
+    else if (r.status === 'I') counts.izin += 1;
+    else if (r.status === 'C') counts.cuti += 1;
+    else if (r.status === 'A') counts.alpha += 1;
+    else {
+      const d = r.workDate || fallbackDate;
+      if (d && getJakartaHolidayInfoClient(d).isWeekend) counts.libur += 1;
+      else counts.belum += 1;
+    }
+  }
+  return counts;
+}
+
+export function formatDailySummaryLine(counts: DailyAttendanceSummaryCounts): string {
+  const parts = [
+    `Total: ${counts.total}`,
+    `Hadir (H): ${counts.hadir}`,
+    `Dinas Luar (DL): ${counts.dinasLuar}`,
+    `Sakit (S): ${counts.sakit}`,
+    `Izin (I): ${counts.izin}`,
+    `Cuti (C): ${counts.cuti}`,
+    `Alpha (A): ${counts.alpha}`,
+  ];
+  if (counts.libur > 0) parts.push(`Libur: ${counts.libur}`);
+  if (counts.belum > 0 || counts.libur === 0) parts.push(`Belum mengisi: ${counts.belum}`);
+  return parts.join(' · ');
+}
+
 export const DEFAULT_ATTENDANCE_SCHEDULE_CLIENT = {
   checkInStart: '06:00',
   checkInEnd: '08:00',

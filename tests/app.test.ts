@@ -23,6 +23,10 @@ import {
   resolvePaperSizeMm,
 } from '../src/lib/printSettings.ts';
 import { SEED_PERANGKAT, SEED_POSITIONS, SEED_TUPOKSI } from '../src/db/seedData.ts';
+import {
+  formatDailySummaryLine,
+  summarizeDailyAttendanceRows,
+} from '../src/lib/api.ts';
 
 test('hashPassword & verifyPassword menggunakan scrypt dengan salt acak', () => {
   const h1 = hashPassword('SandiAman123!');
@@ -357,5 +361,46 @@ test('printSettingsSchema memvalidasi batas margin dan ukuran kertas', () => {
     printSettingsSchema.safeParse({ ...DEFAULT_PRINT_SETTINGS, paperWidthCm: 3 }).success,
     false,
   );
+});
+
+test('summarizeDailyAttendanceRows merekap Dinas Luar (DL) dan status lain dengan akurat', () => {
+  const counts = summarizeDailyAttendanceRows(
+    [
+      { status: 'H', checkInAt: '2026-12-30T00:30:00Z' },
+      { status: null, checkInAt: '2026-12-30T00:45:00Z' },
+      { status: 'DL', checkInAt: null },
+      { status: 'DL', checkInAt: null },
+      { status: 'S', checkInAt: null },
+      { status: 'I', checkInAt: null },
+      { status: 'C', checkInAt: null },
+      { status: 'A', checkInAt: null },
+      { status: null, checkInAt: null },
+    ],
+    '2026-12-30',
+  );
+  assert.equal(counts.total, 9);
+  assert.equal(counts.hadir, 2);
+  assert.equal(counts.dinasLuar, 2);
+  assert.equal(counts.sakit, 1);
+  assert.equal(counts.izin, 1);
+  assert.equal(counts.cuti, 1);
+  assert.equal(counts.alpha, 1);
+  assert.equal(counts.belum, 1);
+  assert.equal(counts.libur, 0);
+
+  const line = formatDailySummaryLine(counts);
+  assert.match(line, /Dinas Luar \(DL\): 2/);
+  assert.match(line, /Hadir \(H\): 2/);
+
+  const weekendCounts = summarizeDailyAttendanceRows(
+    [
+      { status: 'DL', checkInAt: null },
+      { status: null, checkInAt: null },
+    ],
+    '2026-12-27',
+  );
+  assert.equal(weekendCounts.dinasLuar, 1);
+  assert.equal(weekendCounts.libur, 1);
+  assert.equal(weekendCounts.belum, 0);
 });
 

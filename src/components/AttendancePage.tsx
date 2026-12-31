@@ -23,6 +23,7 @@ import {
   getSessionToken,
   normalizeScheduleClient,
   stampImageFileWithMetadata,
+  summarizeDailyAttendanceRows,
 } from '../lib/api.ts';
 import type {
   AdminAttendanceRow,
@@ -1017,6 +1018,28 @@ export function AttendancePage({ user, settings, onSettingsUpdated, onNotify }: 
                   className="rounded-lg border border-slate-300 px-2.5 py-1 text-xs font-mono"
                 />
               </div>
+              {personalHistory.length > 0 && (() => {
+                const histSum = summarizeDailyAttendanceRows(personalHistory);
+                return (
+                  <div className="mb-2.5 flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-600 border-b border-slate-100 pb-2">
+                    <span>
+                      Hadir: <strong className="font-mono text-emerald-800">{histSum.hadir}</strong>
+                    </span>
+                    <span>
+                      DL: <strong className="font-mono text-sky-800">{histSum.dinasLuar}</strong>
+                    </span>
+                    <span>
+                      S/I/C:{' '}
+                      <strong className="font-mono text-slate-900">
+                        {histSum.sakit + histSum.izin + histSum.cuti}
+                      </strong>
+                    </span>
+                    <span>
+                      Alpha: <strong className="font-mono text-red-700">{histSum.alpha}</strong>
+                    </span>
+                  </div>
+                );
+              })()}
               {personalHistory.length === 0 ? (
                 <p className="text-xs text-slate-500 py-4 text-center">
                   Belum ada catatan presensi pada bulan ini.
@@ -1120,6 +1143,45 @@ export function AttendancePage({ user, settings, onSettingsUpdated, onNotify }: 
               </div>
             </div>
           )}
+
+          {!loadingAdmin && adminRows.length > 0 && (() => {
+            const sum = summarizeDailyAttendanceRows(adminRows, adminDate);
+            return (
+              <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-xs text-slate-600">
+                <span className="font-semibold text-slate-900">
+                  Ringkasan ({sum.total} perangkat):
+                </span>
+                <span>
+                  Hadir (H): <strong className="font-mono text-emerald-800">{sum.hadir}</strong>
+                </span>
+                <span>
+                  Dinas Luar (DL):{' '}
+                  <strong className="font-mono text-sky-800">{sum.dinasLuar}</strong>
+                </span>
+                <span>
+                  Sakit (S): <strong className="font-mono text-slate-900">{sum.sakit}</strong>
+                </span>
+                <span>
+                  Izin (I): <strong className="font-mono text-slate-900">{sum.izin}</strong>
+                </span>
+                <span>
+                  Cuti (C): <strong className="font-mono text-slate-900">{sum.cuti}</strong>
+                </span>
+                <span>
+                  Alpha (A): <strong className="font-mono text-red-700">{sum.alpha}</strong>
+                </span>
+                {sum.libur > 0 ? (
+                  <span>
+                    Libur: <strong className="font-mono text-sky-700">{sum.libur}</strong>
+                  </span>
+                ) : (
+                  <span>
+                    Belum mengisi: <strong className="font-mono text-slate-700">{sum.belum}</strong>
+                  </span>
+                )}
+              </div>
+            );
+          })()}
 
           <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
             <div className="overflow-x-auto">

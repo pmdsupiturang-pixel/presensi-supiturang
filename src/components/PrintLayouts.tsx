@@ -8,9 +8,11 @@ import type {
 } from '../lib/types.ts';
 import {
   formatAttendanceStatusDisplay,
+  formatDailySummaryLine,
   formatIndonesianDateClient,
   formatIndonesianPeriodClient,
   getJakartaHolidayInfoClient,
+  summarizeDailyAttendanceRows,
 } from '../lib/api.ts';
 import {
   cmToMm,
@@ -215,7 +217,10 @@ export function DailyAttendancePrint({
           </tbody>
         </table>
 
-        <p className="mt-2 text-slate-700" style={{ fontSize: `${Math.max(6.5, ps.bodyFontSize - 1)}pt` }}>
+        <p className="mt-2 font-semibold text-slate-800" style={{ fontSize: `${Math.max(6.5, ps.bodyFontSize - 0.8)}pt` }}>
+          Ringkasan: {formatDailySummaryLine(summarizeDailyAttendanceRows(rows, date))}
+        </p>
+        <p className="mt-1 text-slate-700" style={{ fontSize: `${Math.max(6.5, ps.bodyFontSize - 1)}pt` }}>
           Keterangan Kode Status: H = Hadir · DL = Dinas Luar · S = Sakit · I = Izin · A = Alpha (Tanpa Keterangan) · C = Cuti · Sabtu &amp; Minggu = Hari Libur
         </p>
 
@@ -588,36 +593,46 @@ export function MonthlyEvaluationPrint({
           <h3 className="font-bold mt-2.5 mb-1" style={{ fontSize: `${ps.bodyFontSize + 1}pt` }}>
             Bagian C. Rekapitulasi Kehadiran Bulanan
           </h3>
-          <table className="w-full border border-slate-800 mb-1.5" style={{ fontSize: `${tableFont}pt` }}>
-            <thead>
-              <tr className="bg-slate-100">
-                <th className="border border-slate-800 px-2 py-1.5 text-center">Hari Kerja</th>
-                <th className="border border-slate-800 px-2 py-1.5 text-center">Hadir (Presensi)</th>
-                <th className="border border-slate-800 px-2 py-1.5 text-center">Izin / Cuti</th>
-                <th className="border border-slate-800 px-2 py-1.5 text-center">Tanpa Alasan</th>
-                <th className="border border-slate-800 px-2 py-1.5 text-center">Persentase Kehadiran</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td className="border border-slate-800 px-2 py-2 text-center tabular-nums">
-                  {data.sectionC.workingDaysDisplay}
-                </td>
-                <td className="border border-slate-800 px-2 py-2 text-center font-semibold tabular-nums">
-                  {data.sectionC.presentCount}
-                </td>
-                <td className="border border-slate-800 px-2 py-2 text-center tabular-nums">
-                  {data.sectionC.leaveCountDisplay}
-                </td>
-                <td className="border border-slate-800 px-2 py-2 text-center tabular-nums">
-                  {data.sectionC.alphaCountDisplay}
-                </td>
-                <td className="border border-slate-800 px-2 py-2 text-center font-bold tabular-nums">
-                  {data.sectionC.percentageDisplay}
-                </td>
-              </tr>
-            </tbody>
-          </table>
+          {(() => {
+            const dlCount = data.sectionC.recordedBreakdown?.dinasLuar ?? 0;
+            const officeHadirCount = Math.max(0, data.sectionC.presentCount - dlCount);
+            return (
+              <table className="w-full border border-slate-800 mb-1.5" style={{ fontSize: `${tableFont}pt` }}>
+                <thead>
+                  <tr className="bg-slate-100">
+                    <th className="border border-slate-800 px-2 py-1.5 text-center">Hari Kerja</th>
+                    <th className="border border-slate-800 px-2 py-1.5 text-center">Hadir (Kantor)</th>
+                    <th className="border border-slate-800 px-2 py-1.5 text-center">Dinas Luar (DL)</th>
+                    <th className="border border-slate-800 px-2 py-1.5 text-center">Izin / Cuti</th>
+                    <th className="border border-slate-800 px-2 py-1.5 text-center">Tanpa Alasan</th>
+                    <th className="border border-slate-800 px-2 py-1.5 text-center">Persentase Kehadiran</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td className="border border-slate-800 px-2 py-2 text-center tabular-nums">
+                      {data.sectionC.workingDaysDisplay}
+                    </td>
+                    <td className="border border-slate-800 px-2 py-2 text-center font-semibold tabular-nums">
+                      {officeHadirCount}
+                    </td>
+                    <td className="border border-slate-800 px-2 py-2 text-center font-semibold tabular-nums">
+                      {dlCount}
+                    </td>
+                    <td className="border border-slate-800 px-2 py-2 text-center tabular-nums">
+                      {data.sectionC.leaveCountDisplay}
+                    </td>
+                    <td className="border border-slate-800 px-2 py-2 text-center tabular-nums">
+                      {data.sectionC.alphaCountDisplay}
+                    </td>
+                    <td className="border border-slate-800 px-2 py-2 text-center font-bold tabular-nums">
+                      {data.sectionC.percentageDisplay}
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            );
+          })()}
           <p className="text-slate-600 mb-3.5" style={{ fontSize: `${Math.max(6, tableFont - 0.8)}pt` }}>
             {data.sectionC.formulaExplanation}
           </p>

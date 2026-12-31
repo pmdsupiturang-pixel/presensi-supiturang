@@ -986,8 +986,18 @@ app.get('/api/attendance/export.csv', requireAuth, requireAdmin, async (req: Aut
     const lines = [header.map(escapeCsvCell).join(',')];
 
     const holidayInfo = getJakartaHolidayInfo(dateFilter);
+    const sum = { total: allUsers.length, hadir: 0, dl: 0, s: 0, i: 0, c: 0, a: 0, belum: 0, libur: 0 };
     allUsers.forEach((u, idx) => {
       const rec = byUser.get(u.id);
+      if (rec?.status === 'DL') sum.dl += 1;
+      else if (rec?.status === 'H' || (!rec?.status && rec?.checkInAt)) sum.hadir += 1;
+      else if (rec?.status === 'S') sum.s += 1;
+      else if (rec?.status === 'I') sum.i += 1;
+      else if (rec?.status === 'C') sum.c += 1;
+      else if (rec?.status === 'A') sum.a += 1;
+      else if (holidayInfo.isWeekend) sum.libur += 1;
+      else sum.belum += 1;
+
       const statusLabel =
         rec?.status === 'DL'
           ? 'DL (Dinas Luar)'
@@ -1008,6 +1018,23 @@ app.get('/api/attendance/export.csv', requireAuth, requireAdmin, async (req: Aut
           .join(','),
       );
     });
+
+    lines.push('');
+    lines.push(
+      [
+        '',
+        '',
+        'RINGKASAN',
+        `Total: ${sum.total}`,
+        dateFilter,
+        `Hadir (H): ${sum.hadir}`,
+        `Dinas Luar (DL): ${sum.dl}`,
+        `S:${sum.s} I:${sum.i} C:${sum.c} A:${sum.a}`,
+        holidayInfo.isWeekend ? `Libur: ${sum.libur}` : `Belum mengisi: ${sum.belum}`,
+      ]
+        .map(escapeCsvCell)
+        .join(','),
+    );
 
     const csv = '\uFEFF' + lines.join('\r\n');
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
