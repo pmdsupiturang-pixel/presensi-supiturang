@@ -972,15 +972,19 @@ export function AttendancePage({ user, settings, onSettingsUpdated, onNotify }: 
                     className={`font-semibold ${
                       todayRecord?.status === 'DL'
                         ? 'text-sky-800'
-                        : todayIsWeekend && !todayRecord?.status
-                          ? 'text-slate-600'
-                          : 'text-[#14532D]'
+                        : todayRecord?.notes && /terlambat|telat/i.test(todayRecord.notes)
+                          ? 'text-amber-800'
+                          : todayIsWeekend && !todayRecord?.status
+                            ? 'text-slate-600'
+                            : 'text-[#14532D]'
                     }`}
                   >
                     {todayRecord?.status
                       ? todayRecord.status === 'DL'
                         ? 'DL — Dinas Luar'
-                        : `${todayRecord.status} (Tercatat)`
+                        : todayRecord.notes && /terlambat|telat/i.test(todayRecord.notes)
+                          ? `${todayRecord.status} (Terlambat)`
+                          : `${todayRecord.status} (Tercatat)`
                       : todayIsWeekend && todayHolidayLabel
                         ? todayHolidayLabel
                         : 'Belum mengisi'}
@@ -1043,6 +1047,8 @@ export function AttendancePage({ user, settings, onSettingsUpdated, onNotify }: 
                           <td className="py-2 pl-2 text-right font-semibold text-slate-700">
                             {h.status === 'DL' ? (
                               <span className="text-sky-800">DL</span>
+                            ) : h.notes && /terlambat|telat/i.test(h.notes) ? (
+                              <span className="text-amber-800">{h.status || 'H'} (Telat)</span>
                             ) : (
                               h.status || (getJakartaHolidayInfoClient(h.workDate).isWeekend ? 'Libur' : '-')
                             )}
@@ -1211,7 +1217,16 @@ export function AttendancePage({ user, settings, onSettingsUpdated, onNotify }: 
                             {formatAttendanceStatusDisplay(row.status, row.workDate)}
                           </span>
                           {row.notes && (
-                            <span className="text-slate-600"> · {row.notes}</span>
+                            <span
+                              className={
+                                /terlambat|telat/i.test(row.notes)
+                                  ? 'text-amber-800 font-semibold'
+                                  : 'text-slate-600'
+                              }
+                            >
+                              {' '}
+                              · {row.notes}
+                            </span>
                           )}
                         </td>
                         <td className="px-4 py-3 text-right whitespace-nowrap">
